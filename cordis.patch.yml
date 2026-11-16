@@ -1,0 +1,5 @@
+# Register the DuMate (百度搭子) provider.
+# 登录不走卡片，用 `node scripts/login.mjs` 把 Cookie 写进 ~/.dsh/.dumate-auth.json。
+- insert:
+    - id: llm-dumate
+      name: dsh-dumate-connect

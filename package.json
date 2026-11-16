@@ -1,0 +1,68 @@
+{
+  "name": "dsh-dumate-connect",
+  "displayName": "DSH DuMate Connect",
+  "description": "把百度搭子 DuMate 的模型接进 DeepSeek Harness：Cookie 登录、直连官方网关、模型可开关（不走 model-text 智能路由）。",
+  "version": "0.2.0",
+  "author": "2239058652",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dumate",
+    "百度搭子",
+    "model-provider"
+  ],
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./lib/client/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "lib",
+    "scripts",
+    "cordis.patch.yml"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.client.json",
+    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/probe.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings-plugins",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ],
+      "external": []
+    }
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.5.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.1.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-llm-pi-ai": ">=0.1.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/schemastery": "^3.18.2"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.1-rc.5",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/react": "~18.3.1",
+    "react": "^18.2.0",
+    "tsdown": "0.22.2",
+    "typescript": "^5.9.3"
+  }
+}

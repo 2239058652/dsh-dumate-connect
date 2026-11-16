@@ -1,0 +1,17 @@
+# 依赖
+node_modules/
+
+# 本地凭证 / 抓包（登录态是账号级凭据，绝不进仓库）
+*.har
+.dumate-auth.json
+*.local
+.env
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 构建中间产物
+*.tsbuildinfo
