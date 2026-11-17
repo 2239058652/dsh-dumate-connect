@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { claimCheckIn, fetchStatus, formatPoints, formatWindow } from './status.ts'
 import type { DumateStatus } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
+import { DUMATE_ICON_DATA_URI } from './dumate-icon.ts'
 
 /** 只读模型选择目录里本徽标用到的两个方法，避免为一个字段引入整包依赖。 */
 export interface ModelSelectionStore {
@@ -129,19 +130,13 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
         disabled={locked === true}
         onClick={() => setOpen((value) => !value)}
       >
-        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path
-            d="M2.5 4.2c0-.94.76-1.7 1.7-1.7h7.6c.94 0 1.7.76 1.7 1.7v4.6c0 .94-.76 1.7-1.7 1.7H7.3L5 12.6v-2.1H4.2c-.94 0-1.7-.76-1.7-1.7V4.2Z"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            strokeLinejoin="round"
-          />
-          <circle cx="5.9" cy="6.6" r=".9" fill="currentColor" />
-          <circle cx="8" cy="6.6" r=".9" fill="currentColor" />
-          <circle cx="10.1" cy="6.6" r=".9" fill="currentColor" />
-        </svg>
-        <span>搭子</span>
+        {/* 百度搭子官方图标；内联 data URI，跨域拉 now.bdstatic.com 会被浏览器拦。 */}
+        <img
+          src={DUMATE_ICON_DATA_URI}
+          alt=""
+          aria-hidden="true"
+          style={{ width: 14, height: 14, display: 'block', flex: 'none' }}
+        />
       </button>
 
       {open

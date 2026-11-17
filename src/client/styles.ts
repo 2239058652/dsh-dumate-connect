@@ -120,9 +120,9 @@ const RULES = `
 
 .dmt-badge-root { position: relative; display: inline-flex; }
 .dmt-badge-button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2, #d9d9d9);
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 24px; width: 24px; padding: 0; border-radius: 5px; cursor: pointer;
+  border: none;
   background: transparent; color: var(--dsw-alias-label-secondary, #5c5c5c);
   font-size: 12px;
 }
