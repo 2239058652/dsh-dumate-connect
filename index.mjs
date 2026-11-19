@@ -10,6 +10,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { DumateAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
+import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
 import { createDumateAdapter } from './lib/adapter.mjs'
 import { registerDumateRoutes } from './lib/web.mjs'
 import { MODELS, PROVIDER_ID } from './lib/models.mjs'
@@ -23,13 +24,12 @@ export const inject = ['llm']
 /**
  * 插件配置。
  *
- * 只有一个字段：用户关掉的模型 id。存进 profile 的 `cordis.patch.yml`，
- * 重启后保持；卡片上的开关直接写这里。
+ * `disabledModels` 已搬到 `.dumate-models.json`（见 `DumateModelStore`），
+ * 这里只留作一次性迁移的来源；`extraModels` 仍然是普通配置。
  */
 export const Config = Schema.object({
   disabledModels: Schema.array(Schema.string())
-    .description('从 DSH 模型选择器里隐藏的模型 id；在插件页切换')
-    .default([])
+    .description('Deprecated: moved to .dumate-models.json (read once for migration)')
     .volatile(),
   extraModels: Schema.array(Schema.string())
     .description('通过探测额外加进目录的模型 id（只能来自参考清单）')
@@ -77,27 +77,60 @@ export function apply(ctx, config = {}) {
   checkInTimer.unref?.()
   ctx.effect(() => () => clearInterval(checkInTimer))
 
-  const disabledModels = () => {
-    const value = readField(config?.disabledModels)
-    if (!Array.isArray(value)) return []
-    return value.filter((id) => typeof id === 'string' && id !== '')
-  }
+  /**
+   * 模型禁用清单。
+   *
+   * 读**插件自己的文件**（内存副本），不再读 settings —— settings 文档被重置时
+   * 整条 entry 会消失，schema 默认值（空数组 = 全部启用）会把用户的禁用静默抹掉。
+   */
+  const modelStore = new DumateModelStore(dumateModelsPath())
+  const disabledModels = () => modelStore.blocked()
   const extraModels = () => {
     const value = readField(config?.extraModels)
     if (!Array.isArray(value)) return []
     return value.filter((id) => typeof id === 'string' && id !== '')
   }
+  // 先把清单读进内存、搬一次旧配置，再建目录快照：否则第一次选择器查询会把
+  // 全部模型发出去（空清单 = 全部启用），禁用看起来像没生效。
+  modelStore.loadSync()
+  // 老版本把清单存在 profile 的 `disabledModels` 里。搬一次，否则升级后
+  // 用户会看到所有模型又回来了。只在文件还不存在时搬：文件存在但清单为空，
+  // 说明用户后来把模型全启用了，再搬旧的会把他的选择改回去。
+  if (!modelStore.hasFile()) {
+    const legacy = readField(config?.disabledModels)
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      void modelStore
+        .save(legacy)
+        .then(() => {
+          catalog.setBlocked(modelStore.blocked())
+          ctx.logger.info(
+            `dsh-dumate-connect: migrated ${legacy.length} disabled model(s) from settings to ${dumateModelsPath()}`,
+          )
+        })
+        .catch((error) => ctx.logger.warn('dsh-dumate-connect: 迁移模型禁用清单失败', error))
+    }
+  }
   catalog.setExtra(extraModels())
   catalog.setBlocked(disabledModels())
+
+  /**
+   * 目录变了之后必须做的一件事。
+   *
+   * dumate 的 adapter 直接读 `catalog`（`getModels` 每次调用都重算），所以没有
+   * 内部快照要重建；但前端模型选择器监听 `llm/models-updated(provider)`，
+   * 收到才重新拉 `listModels()`。不广播的话界面要手动刷新才看得到。
+   */
+  const announceModels = () => {
+    ctx.events.emit('llm/models-updated', PROVIDER_ID)
+  }
 
   const settings = {
     blockedIds: () => catalog.blockedIds(),
     setBlocked: async (ids) => {
-      const service = ctx.get('settings')
-      if (service?.update === undefined) throw new Error('settings 服务不可用')
-      // 先落配置，成功后再改内存目录：反过来做，写入失败时界面显示「已禁用」但重启就丢。
-      await service.update(resolveEntryId(ctx), { disabledModels: ids })
-      catalog.setBlocked(ids)
+      // 先落盘，成功后再改内存目录：反过来做，写入失败时界面显示「已禁用」但重启就丢。
+      await modelStore.save(ids)
+      catalog.setBlocked(modelStore.blocked())
+      announceModels()
     },
     extraIds: () => catalog.extraIds(),
     setExtra: async (ids) => {
@@ -108,7 +141,8 @@ export function apply(ctx, config = {}) {
     },
   }
 
-  // 配置被改写（插件页开关、热重载、手改 cordis.patch.yml）时同步一次。
+  // 配置被改写（热重载、手改 cordis.patch.yml）时同步一次。禁用清单已搬到
+  // 插件自己的文件，这里的 volatile 字段只剩一次性迁移的来源。
   ctx.effect(() =>
     ctx.on('loader/volatile-update', (paths) => {
       if (!Array.isArray(paths) || paths.length === 0) return

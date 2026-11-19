@@ -4,6 +4,8 @@ node_modules/
 # 本地凭证 / 抓包（登录态是账号级凭据，绝不进仓库）
 *.har
 .dumate-auth.json
+.dumate-models.json
+.dumate-models.json.*
 *.local
 .env
 
