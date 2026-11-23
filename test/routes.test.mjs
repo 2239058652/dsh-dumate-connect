@@ -82,6 +82,27 @@ test('status 返回账号、积分、签到与模型清单（id 已打码）', a
   assert.equal(json.models.length, 15)
   assert.equal(json.checkIn.claimedToday, true)
   assert.equal(json.subscribed, true)
+  // whoami 没给 packs 时，status 里就不该出现这个字段（卡片据此隐藏明细区）
+  assert.equal('packs' in json, false)
+})
+
+test('status 把积分包明细原样带出来', async () => {
+  const { call } = harness({
+    whoami: async () => ({
+      name: '测试账号', id: '2f91d60ea2ff4f9796a0a0a044f63de0',
+      subscribed: true, balance: 24998.17, total: 29100,
+      packs: [
+        { kind: 'incremental', packageType: 'grant_point', source: 'daily_login_grant', status: 'active', total: 100, used: 0, remain: 100, startAt: 1795363200000, expireAt: 1795449600000, pointsExpireAt: 1795449600000 },
+        { kind: 'subscription', packageType: 'plan_pro', source: 'operation_redeem', status: 'active', total: 25000, used: 1.83, remain: 24998.17, startAt: 1794754283000, expireAt: 1797346283000, pointsExpireAt: 1797346283000, autoRenew: 'none' },
+      ],
+    }),
+  })
+  const { status, json } = await call('/api/dumate/status')
+  assert.equal(status, 200)
+  assert.equal(json.packs.length, 2)
+  assert.equal(json.packs[0].source, 'daily_login_grant')
+  assert.equal(json.packs[1].autoRenew, 'none')
+  assert.equal(json.packs[1].remain, 24998.17)
 })
 
 test('未登录时 status 仍返回模型清单并带上错误信息', async () => {

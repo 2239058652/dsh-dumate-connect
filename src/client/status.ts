@@ -30,11 +30,35 @@ export interface DumateCheckIn {
   points: number
 }
 
+/**
+ * 一个积分包。
+ *
+ * `kind` 是上游的两组来源：`subscription`（订阅包）与 `incremental`（可叠加赠送包）。
+ * 所有时间戳已由宿主侧换算成 epoch ms。
+ */
+export interface DumatePack {
+  kind: 'subscription' | 'incremental' | string
+  packageType: string
+  source: string
+  status: string
+  total: number
+  used: number
+  remain: number
+  startAt?: number
+  /** 包本身的到期时间。 */
+  expireAt?: number
+  /** 包里积分的到期时间；实测与 `expireAt` 相同，但上游分开给。 */
+  pointsExpireAt?: number
+  autoRenew?: string
+}
+
 export interface DumateStatus {
   signedIn: boolean
   account?: { name: string; id: string }
   points?: { balance: number; total: number }
   subscribed?: boolean
+  /** 积分包明细，按到期时间升序；宿主拿不到时为 undefined。 */
+  packs?: DumatePack[]
   models: DumateModelView[]
   enabledCount: number
   totalModelCount: number
@@ -131,4 +155,43 @@ export function formatWindow(tokens: number): string {
 export function formatPoints(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return '-'
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
+}
+
+/** 时间戳 → `2026-12-15 22:51`；无效值返回 `-`。 */
+export function formatStamp(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return '-'
+  const date = new Date(ms)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+    + `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/**
+ * 还有多久到期，给人读的粗略值：`22 天` / `3 小时` / `已过期`。
+ *
+ * 用「天/小时」而不是精确到分：这张表的用途是判断「需不需要现在花掉」，
+ * 精确到分钟只会制造噪音。
+ */
+export function formatRemaining(ms: number | undefined, now = Date.now()): string | undefined {
+  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return undefined
+  const left = ms - now
+  if (left <= 0) return '已过期'
+  const hours = left / 3_600_000
+  if (hours < 1) return `${Math.max(1, Math.round(left / 60_000))} 分钟`
+  if (hours < 24) return `${Math.round(hours)} 小时`
+  return `${Math.round(hours / 24)} 天`
+}
+
+/** 积分包来源的中文名；未知来源原样返回。 */
+export function packSourceLabel(source: string): string {
+  switch (source) {
+    case 'operation_redeem':
+      return '订阅兑换'
+    case 'daily_login_grant':
+      return '每日登录赠送'
+    case 'login_bonus':
+      return '签到奖励'
+    default:
+      return source === '' ? '其他' : source
+  }
 }

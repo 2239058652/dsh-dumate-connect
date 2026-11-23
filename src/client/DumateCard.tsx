@@ -15,13 +15,16 @@ import {
   claimCheckIn,
   fetchStatus,
   formatPoints,
+  formatRemaining,
+  formatStamp,
   formatWindow,
+  packSourceLabel,
   probeModels,
   saveCredential,
   setExtraModel,
   setModelDisabled,
 } from './status.ts'
-import type { DumateStatus, ProbeRow } from './status.ts'
+import type { DumatePack, DumateStatus, ProbeRow } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
 
 /** 表格列宽：id / 名称 / 上下文 / 输出 / 能力 / 启用。 */
@@ -56,6 +59,82 @@ const VERDICT_COLOR: Record<string, string> = {
   'bad-id': CSS_VAR.danger,
   'no-access': CSS_VAR.labelTertiary,
   error: CSS_VAR.danger,
+}
+
+/** 积分包明细表的四列：来源 / 获取时间 / 剩余 / 到期。 */
+const PACK_GRID = 'minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(140px, 1fr) minmax(220px, 1.4fr)'
+
+/**
+ * 积分包明细表。
+ *
+ * ## 为什么按包逐行列，而不是只显示一个「最近到期」
+ *
+ * 一个账号同时挂着订阅包与多个赠送包，到期时间各不相同（实测订阅 12-15、
+ * 每日赠送次日 00:00、签到奖励 12-15~12-22 各一天）。只显示其中一个日期会让
+ * 用户误判「全部积分哪天清零」，而实际是分批过期。
+ *
+ * ## 为什么要「获取时间」这一列
+ *
+ * 签到奖励是有时效的赠品（一笔 500 分、到期日逐日递增），只看「到期」无法区分
+ * 「哪天签到得来的」；两列并排就能看出每笔的存活期是一天还是一周。
+ */
+function PackTable({ packs }: { packs: readonly DumatePack[] }): React.JSX.Element {
+  return (
+    <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: PACK_GRID,
+          gap: '12px',
+          padding: '8px 14px',
+          fontSize: '12px',
+          fontWeight: 600,
+          color: CSS_VAR.labelSecondary,
+          borderBottom: `1px solid ${CSS_VAR.border}`,
+          background: CSS_VAR.bgLayer2,
+        }}
+      >
+        <span>来源</span>
+        <span>获取时间</span>
+        <span>剩余</span>
+        <span>到期</span>
+      </div>
+      {packs.map((pack, index) => {
+        const left = formatRemaining(pack.expireAt)
+        // 快到期（一天内）用错误色：这是唯一需要用户现在就行动的信号。
+        const urgent = left !== undefined && (left === '已过期' || left.includes('小时') || left.includes('分钟'))
+        return (
+          <div
+            key={`${pack.kind}:${pack.packageType}:${pack.source}:${pack.expireAt ?? index}:${index}`}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: PACK_GRID,
+              gap: '12px',
+              padding: '7px 14px',
+              fontSize: '12px',
+              alignItems: 'center',
+              borderBottom: index === packs.length - 1 ? 'none' : `1px solid ${CSS_VAR.border}`,
+              opacity: pack.status !== '' && pack.status !== 'active' ? 0.5 : 1,
+            }}
+          >
+            <span style={{ ...ELLIPSIS, color: CSS_VAR.labelPrimary }}>
+              {packSourceLabel(pack.source)}
+              <span className={CSS.tag}>{pack.packageType || pack.kind}</span>
+            </span>
+            {/* 上游没给 startDate 时显示 `-`，不要用到期时间冒充 */}
+            <span style={{ color: CSS_VAR.labelSecondary }}>{formatStamp(pack.startAt)}</span>
+            <span style={{ color: CSS_VAR.labelPrimary }}>
+              {formatPoints(pack.remain)} / {formatPoints(pack.total)}
+            </span>
+            <span style={{ color: urgent ? CSS_VAR.danger : CSS_VAR.labelSecondary }}>
+              {formatStamp(pack.expireAt)}
+              {left === undefined ? null : `　(${left})`}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 export function DumateCard(): React.JSX.Element {
@@ -209,6 +288,19 @@ export function DumateCard(): React.JSX.Element {
                 {status.points === undefined ? '-' : `${formatPoints(status.points.balance)} / ${formatPoints(status.points.total)}`}
               </div>
             </div>
+          </div>
+        )}
+
+      {/* 积分明细：有 packs 才显示。到期最早的在最前，快到期标红。 */}
+      {status?.packs === undefined || status.packs.length === 0
+        ? null
+        : (
+          <div className={CSS.section}>
+            <div className={CSS.sectionHead}>
+              <span>积分明细</span>
+              <span className={CSS.count}>{status.packs.length} 个包</span>
+            </div>
+            <PackTable packs={status.packs} />
           </div>
         )}
 
