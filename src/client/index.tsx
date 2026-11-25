@@ -23,6 +23,9 @@ const PACKAGE = 'dsh-dumate-connect'
 /** hub 通过 `<包名>/client` 取用的组件名。 */
 export { DumateCard, DumateCard as DumatePluginCard }
 
+/** 面板图标对外导出：dsh-connect-hub 的 tab 栏复用。 */
+export { DUMATE_ICON_DATA_URI } from './dumate-icon.ts'
+
 /** 浏览器插件名。 */
 export const name = 'dsh-dumate-connect-client'
 
