@@ -36,6 +36,13 @@ export const CSS = {
   hint: 'dmt-hint',
   error: 'dmt-error',
   loading: 'dmt-loading',
+  // 积分明细弹窗
+  mask: 'dmt-mask',
+  modal: 'dmt-modal',
+  modalHead: 'dmt-modal-head',
+  modalTitle: 'dmt-modal-title',
+  modalBody: 'dmt-modal-body',
+  modalSummary: 'dmt-modal-summary',
   // 输入框徽标
   badgeRoot: 'dmt-badge-root',
   badgeButton: 'dmt-badge-button',
@@ -51,6 +58,15 @@ export const CSS = {
   modelBox: 'dmt-model-box',
   modelName: 'dmt-model-name',
   modelMeta: 'dmt-model-meta',
+  group: 'dmt-group',
+  usageBox: 'dmt-usage-box',
+  usageHead: 'dmt-usage-head',
+  usageLink: 'dmt-usage-link',
+  usageLine: 'dmt-usage-line',
+  usageValue: 'dmt-usage-value',
+  usageDim: 'dmt-usage-dim',
+  usageBad: 'dmt-usage-bad',
+  usageEmpty: 'dmt-usage-empty',
 } as const
 
 const RULES = `
@@ -118,6 +134,28 @@ const RULES = `
 .dmt-error { font-size: 12px; color: var(--dsw-alias-label-error, #c4314b); }
 .dmt-loading { font-size: 12px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
 
+.dmt-mask {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center; padding: 40px 24px;
+  background: rgba(0, 0, 0, .45);
+}
+.dmt-modal {
+  display: flex; flex-direction: column; width: min(880px, 100%); max-height: 100%;
+  border-radius: 10px; overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  border: 1px solid var(--dsw-alias-border-l2, #e5e5e5);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .4);
+  color: var(--dsw-alias-label-primary, #1f1f1f);
+  font-size: 12px;
+}
+.dmt-modal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l2, #e5e5e5);
+}
+.dmt-modal-title { font-size: 14px; font-weight: 600; }
+.dmt-modal-summary { font-size: 12px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
+.dmt-modal-body { padding: 12px 16px 16px; overflow: auto; }
+
 .dmt-badge-root { position: relative; display: inline-flex; }
 .dmt-badge-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -158,6 +196,30 @@ const RULES = `
 .dmt-model-name { font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f); }
 .dmt-model-meta { font-size: 11px; color: var(--dsw-alias-label-tertiary, #8c8c8c); margin-top: 2px; }
 .dmt-panel-foot { margin-top: 8px; font-size: 11px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
+
+.dmt-group { display: flex; flex-direction: column; }
+.dmt-usage-box {
+  margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3, #f5f5f5);
+}
+.dmt-usage-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-secondary, #5c5c5c);
+  margin-bottom: 4px;
+}
+.dmt-usage-link {
+  border: none; background: transparent; cursor: pointer; padding: 0;
+  font-size: 11px; color: var(--dsw-alias-brand-primary, #1677ff);
+}
+.dmt-usage-link:hover { text-decoration: underline; }
+.dmt-usage-line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 2px 0; font-size: 11px;
+}
+.dmt-usage-value { font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f); }
+.dmt-usage-dim { font-weight: 400; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
+.dmt-usage-bad { font-weight: 400; color: var(--dsw-alias-label-error, #c4314b); }
+.dmt-usage-empty { margin: 0; font-size: 11px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
 `
 
 let injected = false

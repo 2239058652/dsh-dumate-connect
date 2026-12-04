@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.client.json",
-    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/probe.test.mjs test/model-store.test.mjs test/packs.test.mjs"
+    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/probe.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs"
   },
   "dsh": {
     "bundle": {

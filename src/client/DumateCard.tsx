@@ -26,6 +26,21 @@ import {
 } from './status.ts'
 import type { DumatePack, DumateStatus, ProbeRow } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
+import { UsageModal } from './UsageModal.tsx'
+
+/**
+ * 宿主的 `react-dom`。
+ *
+ * 客户端 bundle 是 CJS，`require('react-dom')` 由 DSH 模块加载器提供（与
+ * `dsh-connect-hub` / `dsh-codearts-connect` 同一取法）。弹窗必须挂到 body：
+ * 设置卡片在可滚动面板里，祖先一旦带 `transform`/`filter`，`position: fixed`
+ * 就会相对那个祖先定位，弹窗会跑出视口。
+ */
+declare const require: (id: string) => unknown
+
+const createPortal = (require('react-dom') as {
+  createPortal: (children: React.ReactNode, container: Element | DocumentFragment) => React.ReactPortal
+}).createPortal
 
 /** 表格列宽：id / 名称 / 上下文 / 输出 / 能力 / 启用。 */
 const GRID = 'minmax(170px, 1.3fr) minmax(120px, 1fr) 76px 76px 96px 52px'
@@ -77,8 +92,7 @@ const PACK_GRID = 'minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(140px, 1fr) mi
  *
  * 签到奖励是有时效的赠品（一笔 500 分、到期日逐日递增），只看「到期」无法区分
  * 「哪天签到得来的」；两列并排就能看出每笔的存活期是一天还是一周。
- */
-function PackTable({ packs }: { packs: readonly DumatePack[] }): React.JSX.Element {
+ */function PackTable({ packs }: { packs: readonly DumatePack[] }): React.JSX.Element {
   return (
     <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>
       <div
@@ -92,6 +106,9 @@ function PackTable({ packs }: { packs: readonly DumatePack[] }): React.JSX.Eleme
           color: CSS_VAR.labelSecondary,
           borderBottom: `1px solid ${CSS_VAR.border}`,
           background: CSS_VAR.bgLayer2,
+          position: 'sticky',
+          top: 0,
+          zIndex: 1,
         }}
       >
         <span>来源</span>
@@ -137,6 +154,68 @@ function PackTable({ packs }: { packs: readonly DumatePack[] }): React.JSX.Eleme
   )
 }
 
+/**
+ * 积分明细弹窗。
+ *
+ * 明细有 21 个包起步（每天签到各一笔），铺在设置卡片里会把整页拉长到要滚屏，
+ * 而日常真正要看的只有「还剩多少」这一行 —— 所以明细收进弹窗，卡片上只留余额与入口。
+ *
+ * Esc 与点遮罩都能关；打开时锁 body 滚动，避免背景跟着滚。
+ */
+function PacksModal({
+  packs,
+  balance,
+  onClose,
+}: {
+  packs: readonly DumatePack[]
+  balance: string | undefined
+  onClose: () => void
+}): React.JSX.Element {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previous
+    }
+  }, [onClose])
+
+  // 到期最早的排最前（上游已排过一次，这里兜底，顺序变了也照样先看快的）
+  const sorted = [...packs].sort((a, b) => (a.expireAt ?? Infinity) - (b.expireAt ?? Infinity))
+
+  return createPortal(
+    <div
+      className={CSS.mask}
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className={CSS.modal} role="dialog" aria-modal="true" aria-label="积分明细">
+        <div className={CSS.modalHead}>
+          <div>
+            <div className={CSS.modalTitle}>积分明细</div>
+            <div className={CSS.modalSummary}>
+              {balance === undefined ? `${sorted.length} 个包` : `剩余 ${balance} · ${sorted.length} 个包`}
+            </div>
+          </div>
+          <button type="button" className={CSS.close} aria-label="关闭" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className={CSS.modalBody}>
+          <PackTable packs={sorted} />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 export function DumateCard(): React.JSX.Element {
   const [status, setStatus] = useState<DumateStatus | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -147,6 +226,8 @@ export function DumateCard(): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   const [probing, setProbing] = useState(false)
   const [probeRows, setProbeRows] = useState<ProbeRow[] | null>(null)
+  const [packsOpen, setPacksOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
 
   useEffect(() => {
     ensureStyles()
@@ -255,6 +336,26 @@ export function DumateCard(): React.JSX.Element {
           </div>
         </div>
         <div className={CSS.headActions}>
+          {status?.packs === undefined || status.packs.length === 0
+            ? null
+            : (
+              <button
+                type="button"
+                className={CSS.checkinButton}
+                onClick={() => setPacksOpen(true)}
+                title="积分分池明细：每个包的来源、剩余与到期"
+              >
+                {`积分明细 ${status.packs.length}`}
+              </button>
+            )}
+          <button
+            type="button"
+            className={CSS.checkinButton}
+            onClick={() => setUsageOpen(true)}
+            title="首字延迟、缓存占比与本地用量账本"
+          >
+            用量
+          </button>
           <button
             type="button"
             className={CSS.checkinButton}
@@ -291,18 +392,17 @@ export function DumateCard(): React.JSX.Element {
           </div>
         )}
 
-      {/* 积分明细：有 packs 才显示。到期最早的在最前，快到期标红。 */}
-      {status?.packs === undefined || status.packs.length === 0
-        ? null
-        : (
-          <div className={CSS.section}>
-            <div className={CSS.sectionHead}>
-              <span>积分明细</span>
-              <span className={CSS.count}>{status.packs.length} 个包</span>
-            </div>
-            <PackTable packs={status.packs} />
-          </div>
-        )}
+      {packsOpen && status?.packs !== undefined && status.packs.length > 0
+        ? (
+          <PacksModal
+            packs={status.packs}
+            balance={status.points === undefined ? undefined : formatPoints(status.points.balance)}
+            onClose={() => setPacksOpen(false)}
+          />
+        )
+        : null}
+
+      {usageOpen ? <UsageModal onClose={() => setUsageOpen(false)} /> : null}
 
       <div className={CSS.checkin}>
         <span>每日签到</span>

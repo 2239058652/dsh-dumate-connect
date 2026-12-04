@@ -10,6 +10,7 @@ export const EXTRA_PATH = '/api/dumate/extra'
 export const CREDENTIAL_PATH = '/api/dumate/credential'
 export const CHECK_IN_PATH = '/api/dumate/check-in'
 export const PROBE_PATH = '/api/dumate/probe'
+export const USAGE_PATH = '/api/dumate/usage'
 
 export interface DumateModelView {
   id: string
@@ -141,6 +142,81 @@ export async function probeModels(): Promise<ProbeRow[]> {
   return value.results ?? []
 }
 
+/** 一组请求的汇总，宿主侧 `summarize()` 的产物。 */
+export interface DumateUsageStat {
+  requests: number
+  ok: number
+  errors: number
+  /** 主动停止的次数：既不算成功也不算失败。 */
+  cancelled?: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  totalTokens: number
+  /** 缓存命中的 token 占 prompt 侧全部 token 的比例（0~1）。 */
+  cacheHitRatio?: number
+  avgTtftMs?: number
+  /** 中位数比平均更抗长尾：偶发一次十几秒不会把「平常多快」推翻。 */
+  medianTtftMs?: number
+}
+
+/** 一天的汇总。 */
+export interface DumateUsageDay extends DumateUsageStat {
+  date: string
+}
+
+/** 一个模型的汇总。 */
+export interface DumateUsageModel extends DumateUsageStat {
+  id: string
+}
+
+/** 账本里的一条原始记录。 */
+export interface DumateUsageEntry {
+  at: number
+  model: string
+  ok: boolean
+  totalMs: number
+  ttftMs?: number
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  totalTokens?: number
+  error?: string
+  /** 用户主动停止（不是失败）。 */
+  cancelled?: boolean
+}
+
+export interface DumateUsage {
+  enabled: boolean
+  today?: DumateUsageStat
+  /** 最近 7 天，旧的在前（画图从左到右）。 */
+  days?: DumateUsageDay[]
+  /** 按 token 总量降序。 */
+  models?: DumateUsageModel[]
+  /** 新的在前。 */
+  recent?: DumateUsageEntry[]
+  /** 最近一次请求，徽标弹窗只看这一条。 */
+  last?: DumateUsageEntry
+  /** 最早一条记录的时间。 */
+  since?: number
+}
+
+/** 本地用量账本（宿主内存统计，不联网）。 */
+export async function fetchUsage(signal?: AbortSignal): Promise<DumateUsage> {
+  const response = await fetch(USAGE_PATH, {
+    headers: { accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(signal === undefined ? {} : { signal }),
+  })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const value = (await response.json()) as DumateUsage | undefined
+  if (value === undefined) throw new Error('空的响应')
+  return value
+}
+
 /** 上下文/输出窗口的紧凑写法：1_000_000 → 1M。 */
 export function formatWindow(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '-'
@@ -194,4 +270,30 @@ export function packSourceLabel(source: string): string {
     default:
       return source === '' ? '其他' : source
   }
+}
+
+/** 毫秒 → `1.24s` / `840ms`；没值返回 `-`。 */
+export function formatMs(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '-'
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
+}
+
+/** token 数 → `12.3K` / `1.2M`，比裸数字好读。 */
+export function formatTokens(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return '-'
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 10_000) return `${(value / 1000).toFixed(1)}K`
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
+}
+
+/** 比例（0~1）→ `68%`。 */
+export function formatPercent(ratio: number | undefined): string {
+  if (ratio === undefined || !Number.isFinite(ratio)) return '-'
+  return `${Math.round(ratio * 100)}%`
+}
+
+/** `2026-12-04` → `12-04`，图表横轴用。 */
+export function shortDay(date: string): string {
+  return date.length >= 10 ? date.slice(5) : date
 }

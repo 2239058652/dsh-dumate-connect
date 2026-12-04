@@ -8,10 +8,11 @@
 
 import type * as React from 'react'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { claimCheckIn, fetchStatus, formatPoints, formatWindow } from './status.ts'
-import type { DumateStatus } from './status.ts'
+import { claimCheckIn, fetchStatus, fetchUsage, formatMs, formatPercent, formatPoints, formatTokens, formatWindow } from './status.ts'
+import type { DumateStatus, DumateUsage } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
 import { DUMATE_ICON_DATA_URI } from './dumate-icon.ts'
+import { UsageModal } from './UsageModal.tsx'
 
 /** 只读模型选择目录里本徽标用到的两个方法，避免为一个字段引入整包依赖。 */
 export interface ModelSelectionStore {
@@ -35,6 +36,8 @@ const PROVIDER_ROUTE = 'dumate'
 export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateComposerBadgeProps): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<DumateStatus | undefined>(undefined)
+  const [usage, setUsage] = useState<DumateUsage | undefined>(undefined)
+  const [usageOpen, setUsageOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [busyCheckIn, setBusyCheckIn] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -61,9 +64,13 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
     setBusy(true)
     setError(undefined)
     try {
-      const value = await fetchStatus(signal)
+      const [value, usageValue] = await Promise.all([
+        fetchStatus(signal),
+        fetchUsage(signal).catch(() => undefined),
+      ])
       if (signal?.aborted === true) return
       setStatus(value)
+      setUsage(usageValue)
     } catch (failure: unknown) {
       if (signal?.aborted === true) return
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -84,10 +91,12 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent): void => {
+      // 用量明细是 portal 出去的独立弹窗：点它不该顺带关掉这一层
+      if (usageOpen) return
       if (root.current !== null && !root.current.contains(event.target as Node)) setOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape' && !usageOpen) setOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -95,7 +104,7 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, usageOpen])
 
   if (!mine) return null
 
@@ -162,30 +171,31 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
               ? <p className={CSS.loading}>读取中…</p>
               : (
                 <>
-                  <div className={CSS.row}>
-                    <span className={CSS.rowLabel}>账号</span>
-                    <span className={CSS.rowValue}>{status.account?.name ?? '-'}</span>
-                  </div>
-                  <div className={CSS.row}>
-                    <span className={CSS.rowLabel}>订阅</span>
-                    <span className={CSS.rowValue}>{status.subscribed === true ? '已开通（积分计费）' : '-'}</span>
-                  </div>
-                  <div className={CSS.row}>
-                    <span className={CSS.rowLabel}>积分</span>
-                    <span className={CSS.rowValue}>
-                      {status.points === undefined
-                        ? '-'
-                        : `${formatPoints(status.points.balance)} / ${formatPoints(status.points.total)}`}
-                    </span>
-                  </div>
-
-                  <div className={CSS.row}>
-                    <span className={CSS.rowLabel}>签到</span>
-                    <span className={CSS.rowValue}>
-                      {checkIn === undefined
-                        ? '-'
-                        : `累计 ${checkIn.days} 天 · ${formatPoints(checkIn.points)} 积分`}
-                    </span>
+                  <div className={CSS.group}>
+                    <div className={CSS.row}>
+                      <span className={CSS.rowLabel}>账号</span>
+                      <span className={CSS.rowValue}>{status.account?.name ?? '-'}</span>
+                    </div>
+                    <div className={CSS.row}>
+                      <span className={CSS.rowLabel}>订阅</span>
+                      <span className={CSS.rowValue}>{status.subscribed === true ? '已开通（积分计费）' : '-'}</span>
+                    </div>
+                    <div className={CSS.row}>
+                      <span className={CSS.rowLabel}>积分</span>
+                      <span className={CSS.rowValue}>
+                        {status.points === undefined
+                          ? '-'
+                          : `${formatPoints(status.points.balance)} / ${formatPoints(status.points.total)}`}
+                      </span>
+                    </div>
+                    <div className={CSS.row}>
+                      <span className={CSS.rowLabel}>签到</span>
+                      <span className={CSS.rowValue}>
+                        {checkIn === undefined
+                          ? '-'
+                          : `累计 ${checkIn.days} 天 · ${formatPoints(checkIn.points)} 积分`}
+                      </span>
+                    </div>
                   </div>
 
                   {checkIn !== undefined && !checkedToday
@@ -203,17 +213,23 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
 
                   <div className={CSS.modelBox}>
                     <div className={CSS.modelName}>{model?.name ?? modelId ?? '未知模型'}</div>
-                    <div className={CSS.modelMeta}>{modelId ?? '-'}</div>
+                    <div className={CSS.modelMeta}>
+                      {modelId ?? '-'}
+                      {' · 上下文 '}
+                      {formatWindow(model?.contextWindow ?? 0)}
+                      {' · 输出 '}
+                      {formatWindow(model?.maxTokens ?? 0)}
+                    </div>
                     {model === undefined
                       ? null
                       : (
                         <div className={CSS.modelMeta}>
-                          上下文 {formatWindow(model.contextWindow)} · 输出 {formatWindow(model.maxTokens)}
-                          {model.vision ? ' · 图片' : ''}
-                          {model.reasoning ? ' · 思考' : ''}
+                          {[model.vision ? '支持图片' : '纯文本', model.reasoning ? '可关思考' : '无思考开关'].join(' · ')}
                         </div>
                       )}
                   </div>
+
+                  <UsageBlock usage={usage} onOpen={() => setUsageOpen(true)} />
 
                   {signedIn ? null : <p className={CSS.panelFoot}>未登录：运行 node scripts/login.mjs 写入登录态。</p>}
                 </>
@@ -223,6 +239,74 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
           </div>
         )
         : null}
+
+      {usageOpen ? <UsageModal onClose={() => setUsageOpen(false)} /> : null}
+    </div>
+  )
+}
+
+/**
+ * 弹窗里的用量块：只看「这一次」和「今天」，其余细节交给完整弹窗。
+ *
+ * 为什么单独抽出来：徽标弹窗宽 300px，塞图表会挤成一团；这里只回答两个问题
+ * ——上一次多慢、今天花了多少。
+ */
+function UsageBlock({ usage, onOpen }: { usage: DumateUsage | undefined; onOpen: () => void }): React.JSX.Element {
+  const last = usage?.last
+  const today = usage?.today
+  const hasAny = last !== undefined || (today !== undefined && today.requests > 0)
+
+  return (
+    <div className={CSS.usageBox}>
+      <div className={CSS.usageHead}>
+        <span>用量</span>
+        <button type="button" className={CSS.usageLink} onClick={onOpen}>
+          明细 ›
+        </button>
+      </div>
+
+      {hasAny
+        ? (
+          <>
+            {last === undefined
+              ? null
+              : (
+                <div className={CSS.usageLine}>
+                  <span className={CSS.rowLabel}>上一次</span>
+                  <span className={CSS.usageValue}>
+                    {last.ok === true
+                      ? formatMs(last.ttftMs)
+                      : last.cancelled === true
+                        ? '已停止'
+                        : '失败'}
+                    <span className={CSS.usageDim}>{` 首字 · 共 ${formatMs(last.totalMs)}`}</span>
+                  </span>
+                </div>
+              )}
+            {today === undefined || today.requests === 0
+              ? null
+              : (
+                <>
+                  <div className={CSS.usageLine}>
+                    <span className={CSS.rowLabel}>今日</span>
+                    <span className={CSS.usageValue}>
+                      {`${today.requests} 次`}
+                      {today.errors > 0 ? <span className={CSS.usageBad}>{` · ${today.errors} 败`}</span> : null}
+                      <span className={CSS.usageDim}>{` · ${formatTokens(today.totalTokens)} tokens`}</span>
+                    </span>
+                  </div>
+                  <div className={CSS.usageLine}>
+                    <span className={CSS.rowLabel}>缓存</span>
+                    <span className={CSS.usageValue}>
+                      {formatPercent(today.cacheHitRatio)}
+                      <span className={CSS.usageDim}>{` 命中 · 首字中位 ${formatMs(today.medianTtftMs)}`}</span>
+                    </span>
+                  </div>
+                </>
+              )}
+          </>
+        )
+        : <p className={CSS.usageEmpty}>还没有记录，发一条消息后再看。</p>}
     </div>
   )
 }

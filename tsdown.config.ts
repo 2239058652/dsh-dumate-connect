@@ -17,7 +17,9 @@ const client: UserConfig = {
   dts: false,
   clean: true,
   deps: {
-    neverBundle: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    // 积分明细弹窗要 `createPortal` 到 document.body：设置卡片在可滚动面板里，
+    // 面板祖先带 transform 时 `position: fixed` 会被当成相对祖先定位。
+    neverBundle: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
   },
   outputOptions: {
     entryFileNames: 'index.js',

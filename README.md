@@ -35,11 +35,27 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 登录态写在 `~/.dsh/.dumate-auth.json`（0600）。**过期后不用回终端**：设置页卡片里点「更换 Cookie」粘贴即可，会先验证再落盘。
 
+控制台接口先打 `console.bce.baidu.com`，网络层失败（DNS/超时/连不上）时自动换 `www.dumate.cn` 再试一次；登录失效和业务错误不换域名，直接报真实原因。
+
 ## 界面
 
 - **设置 → 插件 → dsh-dumate-connect**：账号、积分、每日签到、模型开关、换 Cookie、探测可用模型。
 - **Connect Hub → DuMate**：同一个卡片。
 - **输入框右侧「搭子」徽标**：只在当前模型走 `dumate` 路由时出现，点开看账号、积分、签到、当前模型的上下文与能力。
+- **积分明细**：卡片上只显示「剩余 X / 总额」和一个「明细 N」按钮，点开是弹窗里的完整分池表（21 个包起步），不用把整页拉长。
+- **用量**：卡片右上角「用量」按钮，弹窗里给今日概览、token 构成条（缓存/新输入/输出）、最近请求的首字延迟柱状、7 天用量、按模型汇总、最近请求明细。徽标弹窗里只放一行摘要（上一次首字 / 今日次数 / 缓存命中），点「明细 ›」打开同一个弹窗。
+
+## 用量账本
+
+`lib/usage.mjs` 在 adapter 返回给宿主的流上埋点，记每次请求的模型、首字延迟、总耗时、token 与缓存命中，只在本地：**不联网、不上传、不估算积分**（上游按积分计费，没有可读的每 token 单价）。
+
+落盘在 `~/.dsh/.dumate-usage.json`（0600），保留 7 天 / 最多 400 条，写盘节流 2 秒、插件卸载时补刷。
+
+口径上做了三个选择：
+
+- **缓存命中率的分母是 prompt 侧全部 token（含缓存）**，只算新输入会得到恒为 0 的假数；
+- **首字同时给中位与平均**：偶发一次十几秒会把平均拉飞，中位才是「平常多快」；
+- **失败的请求不计首字但计入请求数**，用户点了停止则单列 `cancelled`，既不进成功也不进失败 —— 否则一次中途停止会把错误率算高。
 
 ## 模型
 
@@ -47,7 +63,9 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 探测对 22 个 id 各发一次 8 token 的请求，约 20 秒、消耗 1 积分以内。
 
-思考档位：`deepseek-v41-flash` 选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
+思考开关：`deepseek-v41-flash` 与 `kimi-k31` 选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
+
+`glm-53` 发 `disabled` 仍产出推理（实测 564 字符），`kimi-k3` 发 `disabled` 直接被后端拒（HTTP 400），这三个（含 `glm-53-flash`）都不标思考能力 —— 标了会给出「关不掉」的假开关。
 
 ## 签到
 
@@ -62,7 +80,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs   # 17 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/probe.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs   # 50 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

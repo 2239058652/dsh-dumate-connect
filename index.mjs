@@ -11,6 +11,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { DumateAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
 import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
+import { DumateUsageLedger } from './lib/usage.mjs'
 import { createDumateAdapter } from './lib/adapter.mjs'
 import { registerDumateRoutes } from './lib/web.mjs'
 import { MODELS, PROVIDER_ID } from './lib/models.mjs'
@@ -58,6 +59,10 @@ function resolveEntryId(ctx) {
 export function apply(ctx, config = {}) {
   const auth = new DumateAuth({ logger: ctx.logger })
   const catalog = new DumateCatalog()
+  // 本地用量账本：记首字延迟与 token，供设置卡片和徽标弹窗展示。
+  // 卸载前把节流中未写盘的那批刷掉，否则最后几次请求会丢。
+  const ledger = new DumateUsageLedger({ logger: ctx.logger })
+  ctx.effect(() => () => ledger.flush())
 
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
@@ -154,6 +159,7 @@ export function apply(ctx, config = {}) {
   const { adapter } = createDumateAdapter({
     auth,
     catalog,
+    ledger,
     // 不传这个，pi-ai 遇到图片会在出网前直接抛
     resolveAttachments: () => ctx.get('attachments'),
   })
@@ -175,7 +181,7 @@ export function apply(ctx, config = {}) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
-    registerDumateRoutes(webCtx, { auth, catalog, settings })
+    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger })
   })
 
   ctx.logger.info(

@@ -9,7 +9,7 @@ import { DumateCatalog } from '../lib/catalog.mjs'
 import { registerDumateRoutes } from '../lib/web.mjs'
 
 /** 捕获注册的路由，返回一个能直接调 handler 的小驱动。 */
-function harness({ whoami, checkInState, checkIn } = {}) {
+function harness({ whoami, checkInState, checkIn, ledger } = {}) {
   const routes = new Map()
   const ctx = {
     webServer: { register: (def) => { routes.set(def.path, def.handler); return () => {} } },
@@ -30,7 +30,7 @@ function harness({ whoami, checkInState, checkIn } = {}) {
     checkIn: checkIn ?? (async () => ({ claimedToday: true, justClaimed: false, gained: 0, days: 1, points: 500 })),
     token: async () => 'test-token',
   }
-  registerDumateRoutes(ctx, { auth, catalog, settings })
+  registerDumateRoutes(ctx, { auth, catalog, settings, ledger })
   const call = async (path, method = 'GET', body, url = path) => {
     const req = Object.assign(
       Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),
@@ -68,6 +68,7 @@ test('注册了全部预期路由', () => {
       '/api/dumate/models',
       '/api/dumate/probe',
       '/api/dumate/status',
+      '/api/dumate/usage',
     ].sort(),
   )
 })
@@ -188,4 +189,37 @@ test('DELETE credential 清掉登录文件', async () => {
 test('probe 路由拒绝非 POST', async () => {
   const { call } = harness()
   assert.equal((await call('/api/dumate/probe', 'GET')).status, 405)
+})
+
+test('没有账本时 usage 路由如实说未启用', async () => {
+  const { call } = harness()
+  const { status, json } = await call('/api/dumate/usage')
+  assert.equal(status, 200)
+  assert.equal(json.ok, true)
+  assert.equal(json.enabled, false)
+})
+
+test('usage 路由把账本快照原样带出来，且拒绝非 GET', async () => {
+  const snapshot = {
+    today: { requests: 2, ok: 2, errors: 0, inputTokens: 100, outputTokens: 40, cacheReadTokens: 300, totalTokens: 440, cacheHitRatio: 0.75, medianTtftMs: 900 },
+    days: [{ date: '2026-12-04', requests: 2, ok: 2, errors: 0, inputTokens: 100, outputTokens: 40, cacheReadTokens: 300, totalTokens: 440 }],
+    models: [{ id: 'deepseek-v41-flash', requests: 2, ok: 2, errors: 0, inputTokens: 100, outputTokens: 40, totalTokens: 440 }],
+    recent: [],
+    last: { at: 1796000000000, model: 'deepseek-v41-flash', ok: true, totalMs: 1200, ttftMs: 900 },
+    since: 1796000000000,
+  }
+  const ledger = { snapshot: (options) => ({ ...snapshot, requested: options }) }
+  const { call } = harness({ ledger })
+
+  const { status, json } = await call('/api/dumate/usage')
+  assert.equal(status, 200)
+  assert.equal(json.enabled, true)
+  assert.equal(json.today.cacheHitRatio, 0.75)
+  assert.equal(json.last.model, 'deepseek-v41-flash')
+
+  // recent 查询参数透传，非法值不传
+  const withRecent = await call('/api/dumate/usage', 'GET', undefined, '/api/dumate/usage?recent=5')
+  assert.equal(withRecent.json.requested.recent, 5)
+
+  assert.equal((await call('/api/dumate/usage', 'POST')).status, 405)
 })
