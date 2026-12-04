@@ -58,11 +58,9 @@ const MONO: React.CSSProperties = {
 const CSS_VAR = {
   labelPrimary: 'var(--dsw-alias-label-primary, #1f1f1f)',
   labelSecondary: 'var(--dsw-alias-label-secondary, #5c5c5c)',
-  labelTertiary: 'var(--dsw-alias-label-tertiary, #8c8c8c)',
   border: 'var(--dsw-alias-border-l2, #e5e5e5)',
   bgLayer2: 'var(--dsw-alias-bg-layer-2, #f5f5f5)',
   brand: 'var(--dsw-alias-brand-primary, #1677ff)',
-  success: 'var(--dsw-alias-state-success-primary, #128a4a)',
   danger: 'var(--dsw-alias-label-error, #c4314b)',
 } as const
 
