@@ -26,14 +26,19 @@ export const inject = ['llm']
  * 插件配置。
  *
  * `disabledModels` 已搬到 `.dumate-models.json`（见 `DumateModelStore`），
- * 这里只留作一次性迁移的来源；`extraModels` 仍然是普通配置。
+ * 这里只留作一次性迁移的来源。
+ *
+ * `extraModels` 是手工往目录里加模型 id 的入口（只能来自参考清单）。
+ * 原先界面上有个「探测可用模型」按钮写这个字段，但它一次要打 22 个请求，
+ * 而网关是按用户突发限流的 —— 点一次就可能把自己打进限流窗口，所以按钮删了，
+ * 字段保留：真要加模型，改 `cordis.patch.yml` 里的 `extraModels` 即可。
  */
 export const Config = Schema.object({
   disabledModels: Schema.array(Schema.string())
     .description('Deprecated: moved to .dumate-models.json (read once for migration)')
     .volatile(),
   extraModels: Schema.array(Schema.string())
-    .description('通过探测额外加进目录的模型 id（只能来自参考清单）')
+    .description('额外加进目录的模型 id（只能来自参考清单 lib/reference.mjs）')
     .default([])
     .volatile(),
 })
@@ -43,17 +48,6 @@ function readField(value) {
   if (value === undefined) return undefined
   const ref = value
   return typeof ref?.get === 'function' ? ref.get() : value
-}
-
-/**
- * 写配置时用的 entry id。
- *
- * `settings.update(ns, ...)` 的 `ns` 是 cordis.patch.yml 里的 entry id，
- * 不是 settings namespace —— 传错会报 `No configurable plugin entry`。
- */
-function resolveEntryId(ctx) {
-  const fiber = ctx.fiber
-  return fiber?.entry?.options?.id ?? 'llm-dumate'
 }
 
 export function apply(ctx, config = {}) {
@@ -136,13 +130,6 @@ export function apply(ctx, config = {}) {
       await modelStore.save(ids)
       catalog.setBlocked(modelStore.blocked())
       announceModels()
-    },
-    extraIds: () => catalog.extraIds(),
-    setExtra: async (ids) => {
-      const service = ctx.get('settings')
-      if (service?.update === undefined) throw new Error('settings 服务不可用')
-      await service.update(resolveEntryId(ctx), { extraModels: ids })
-      catalog.setExtra(ids)
     },
   }
 

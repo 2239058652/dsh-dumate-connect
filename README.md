@@ -39,7 +39,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 界面
 
-- **设置 → 插件 → dsh-dumate-connect**：账号、积分、每日签到、模型开关、换 Cookie、探测可用模型。
+- **设置 → 插件 → dsh-dumate-connect**：账号、积分、每日签到、模型开关、换 Cookie。
 - **Connect Hub → DuMate**：同一个卡片。
 - **输入框右侧「搭子」徽标**：只在当前模型走 `dumate` 路由时出现，点开看账号、积分、签到、当前模型的上下文与能力。
 - **积分明细**：卡片上只显示「剩余 X / 总额」和一个「明细 N」按钮，点开是弹窗里的完整分池表（21 个包起步），不用把整页拉长。
@@ -59,9 +59,9 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 模型
 
-内置 15 个已验证可用的 id（`lib/models.mjs`）。网关**没有 `/models` 端点**，所以清单是静态的；参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，可以点「探测可用模型」确认后「加入」。
+内置 15 个已验证可用的 id（`lib/models.mjs`）。网关**没有 `/models` 端点**，所以清单是静态的。
 
-探测对 22 个 id 各发一次 8 token 的请求，约 20 秒、消耗 1 积分以内。
+**加模型靠改配置，不靠点按钮**：参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，写进 `cordis.patch.yml` 的 `extraModels: [...]` 即可。早先有个「探测可用模型」按钮做这件事，已删除 —— 它一次要打 22 个请求，而这个网关按**用户突发**限流（`user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复），点一次就可能把自己打进限流窗口。
 
 思考开关：`deepseek-v41-flash` 与 `kimi-k31` 选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
 
@@ -74,13 +74,14 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 已知限制
 
 - **费用恒为 0，但 token 用量是真的**：套餐按积分计费，没有可读的每 token 单价，所以模型描述里 `cost` 记 0；用量能正常回传（网关卡要 `stream_options.include_usage`，pi-ai 默认就带）。
-- **没有 `/models` 端点**：id 清单靠内置 + 探测维护，百度改名后需要重新探测。
+- **没有 `/models` 端点**：id 清单是内置静态表，百度改名后要改 `lib/models.mjs`。
+- **上游按用户突发限流**：短窗口连发就回 `429 user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复。这不是账号被封，日额度按订阅等级计、很充裕。插件把 429 直接抛给你、**不自动重试**（宿主默认会对 `RATE_LIMIT` 重试 5 次，只会把窗口拖长）。
 - **设置卡片的 provider 命名空间**：`settingsNs: 'dumate'`，与 lingxi 的写法一致。
 
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/probe.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs   # 50 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs   # 39 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

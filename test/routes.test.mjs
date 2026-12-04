@@ -17,12 +17,9 @@ function harness({ whoami, checkInState, checkIn, ledger } = {}) {
   }
   const catalog = new DumateCatalog()
   let blocked = []
-  let extra = []
   const settings = {
     blockedIds: () => blocked,
     setBlocked: async (ids) => { blocked = ids; catalog.setBlocked(ids) },
-    extraIds: () => extra,
-    setExtra: async (ids) => { extra = ids; catalog.setExtra(ids) },
   }
   const auth = {
     whoami: whoami ?? (async () => ({ name: '测试账号', id: '2f91d60ea2ff4f9796a0a0a044f63de0', subscribed: true, balance: 30450, total: 30500 })),
@@ -64,9 +61,7 @@ test('注册了全部预期路由', () => {
     [
       '/api/dumate/check-in',
       '/api/dumate/credential',
-      '/api/dumate/extra',
       '/api/dumate/models',
-      '/api/dumate/probe',
       '/api/dumate/status',
       '/api/dumate/usage',
     ].sort(),
@@ -137,22 +132,6 @@ test('模型开关的参数校验', async () => {
   assert.equal((await call('/api/dumate/models', 'POST', { modelId: 'nope' })).status, 404)
 })
 
-test('额外模型只能来自参考清单', async () => {
-  const { call, catalog } = harness()
-  const bad = await call('/api/dumate/extra', 'POST', { modelId: 'no-such-model' })
-  assert.equal(bad.status, 404)
-
-  const added = await call('/api/dumate/extra', 'POST', { modelId: 'model-text' })
-  assert.equal(added.status, 200)
-  assert.deepEqual(added.json.extraIds, ['model-text'])
-  assert.equal(catalog.all().length, 16)
-
-  const removed = await call('/api/dumate/extra', 'POST', { modelId: 'model-text', add: false })
-  assert.equal(removed.status, 200)
-  assert.deepEqual(removed.json.extraIds, [])
-  assert.equal(catalog.all().length, 15)
-})
-
 test('签到路由把结果原样带出来', async () => {
   const { call } = harness({
     checkIn: async () => ({ claimedToday: true, justClaimed: true, gained: 500, days: 3, points: 1500 }),
@@ -184,11 +163,6 @@ test('DELETE credential 清掉登录文件', async () => {
   assert.equal(status, 200)
   assert.equal(json.ok, true)
   assert.equal(existsSync(process.env.DUMATE_AUTH_FILE), false)
-})
-
-test('probe 路由拒绝非 POST', async () => {
-  const { call } = harness()
-  assert.equal((await call('/api/dumate/probe', 'GET')).status, 405)
 })
 
 test('没有账本时 usage 路由如实说未启用', async () => {

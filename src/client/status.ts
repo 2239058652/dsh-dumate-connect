@@ -6,10 +6,8 @@
 
 export const STATUS_PATH = '/api/dumate/status'
 export const MODELS_PATH = '/api/dumate/models'
-export const EXTRA_PATH = '/api/dumate/extra'
 export const CREDENTIAL_PATH = '/api/dumate/credential'
 export const CHECK_IN_PATH = '/api/dumate/check-in'
-export const PROBE_PATH = '/api/dumate/probe'
 export const USAGE_PATH = '/api/dumate/usage'
 
 export interface DumateModelView {
@@ -20,7 +18,7 @@ export interface DumateModelView {
   vision: boolean
   reasoning: boolean
   disabled: boolean
-  /** 通过探测额外加入的（不在内置 15 个里）。 */
+  /** 由 `extraModels` 配置额外加入的（不在内置 15 个里）。 */
   extra: boolean
 }
 
@@ -63,19 +61,8 @@ export interface DumateStatus {
   models: DumateModelView[]
   enabledCount: number
   totalModelCount: number
-  extraIds?: string[]
   checkIn?: DumateCheckIn
   error?: string
-}
-
-export interface ProbeRow {
-  id: string
-  verdict: 'ok' | 'no-access' | 'bad-id' | 'signin' | 'error' | string
-  label: string
-  latency: number
-  detail: string
-  known: boolean
-  extra: boolean
 }
 
 export async function fetchStatus(signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<DumateStatus> {
@@ -107,11 +94,6 @@ export async function setModelDisabled(modelId: string, disabled: boolean): Prom
   await postJson(MODELS_PATH, { modelId, disabled })
 }
 
-/** 把参考清单里的模型加进/移出目录。 */
-export async function setExtraModel(modelId: string, add: boolean): Promise<{ extraIds: string[] }> {
-  return postJson(EXTRA_PATH, { modelId, add })
-}
-
 /** 校验并保存一份新 Cookie。 */
 export async function saveCredential(cookie: string): Promise<{ account: { name: string; id: string } }> {
   return postJson(CREDENTIAL_PATH, { cookie })
@@ -134,12 +116,6 @@ export async function claimCheckIn(): Promise<CheckInResult> {
     days: Number(value.days ?? 0),
     points: Number(value.points ?? 0),
   }
-}
-
-/** 探测参考清单里每个 id 现在还能不能用（22 次极小请求，人工触发）。 */
-export async function probeModels(): Promise<ProbeRow[]> {
-  const value = await postJson<{ results: ProbeRow[] }>(PROBE_PATH, {})
-  return value.results ?? []
 }
 
 /** 一组请求的汇总，宿主侧 `summarize()` 的产物。 */

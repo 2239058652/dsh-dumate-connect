@@ -19,12 +19,10 @@ import {
   formatStamp,
   formatWindow,
   packSourceLabel,
-  probeModels,
   saveCredential,
-  setExtraModel,
   setModelDisabled,
 } from './status.ts'
-import type { DumatePack, DumateStatus, ProbeRow } from './status.ts'
+import type { DumatePack, DumateStatus } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
 import { UsageModal } from './UsageModal.tsx'
 
@@ -67,14 +65,6 @@ const CSS_VAR = {
   success: 'var(--dsw-alias-state-success-primary, #128a4a)',
   danger: 'var(--dsw-alias-label-error, #c4314b)',
 } as const
-
-const VERDICT_COLOR: Record<string, string> = {
-  ok: CSS_VAR.success,
-  signin: CSS_VAR.danger,
-  'bad-id': CSS_VAR.danger,
-  'no-access': CSS_VAR.labelTertiary,
-  error: CSS_VAR.danger,
-}
 
 /** 积分包明细表的四列：来源 / 获取时间 / 剩余 / 到期。 */
 const PACK_GRID = 'minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(140px, 1fr) minmax(220px, 1.4fr)'
@@ -224,8 +214,6 @@ export function DumateCard(): React.JSX.Element {
   const [cookieOpen, setCookieOpen] = useState(false)
   const [cookieText, setCookieText] = useState('')
   const [saving, setSaving] = useState(false)
-  const [probing, setProbing] = useState(false)
-  const [probeRows, setProbeRows] = useState<ProbeRow[] | null>(null)
   const [packsOpen, setPacksOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
 
@@ -301,28 +289,6 @@ export function DumateCard(): React.JSX.Element {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
       setSaving(false)
-    }
-  }
-
-  const runProbe = async (): Promise<void> => {
-    setProbing(true)
-    setError(undefined)
-    try {
-      setProbeRows(await probeModels())
-    } catch (failure: unknown) {
-      setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setProbing(false)
-    }
-  }
-
-  const addExtra = async (id: string, add: boolean): Promise<void> => {
-    try {
-      await setExtraModel(id, add)
-      setProbeRows((rows) => rows?.map((row) => (row.id === id ? { ...row, known: add, extra: add } : row)) ?? rows)
-      await load(undefined, true)
-    } catch (failure: unknown) {
-      setError(failure instanceof Error ? failure.message : String(failure))
     }
   }
 
@@ -478,7 +444,6 @@ export function DumateCard(): React.JSX.Element {
               </code>
               <span style={{ ...ELLIPSIS, color: CSS_VAR.labelPrimary }} title={model.name}>
                 {model.name}
-                {model.extra ? <span className={CSS.tag}>额外</span> : null}
               </span>
               <span style={{ color: CSS_VAR.labelSecondary }}>{formatWindow(model.contextWindow)}</span>
               <span style={{ color: CSS_VAR.labelSecondary }}>{formatWindow(model.maxTokens)}</span>
@@ -504,9 +469,6 @@ export function DumateCard(): React.JSX.Element {
         <button type="button" className={CSS.checkinButton} onClick={() => setCookieOpen((open) => !open)}>
           {cookieOpen ? '取消更换 Cookie' : '更换 Cookie'}
         </button>
-        <button type="button" className={CSS.checkinButton} disabled={probing || !signedIn} onClick={() => void runProbe()}>
-          {probing ? '探测中…（22 个）' : '探测可用模型'}
-        </button>
       </div>
 
       {cookieOpen
@@ -529,54 +491,6 @@ export function DumateCard(): React.JSX.Element {
               >
                 {saving ? '验证中…' : '验证并保存'}
               </button>
-            </div>
-          </div>
-        )
-        : null}
-
-      {probeRows !== null
-        ? (
-          <div className={CSS.section}>
-            <div className={CSS.sectionHead}>
-              <span>探测结果</span>
-              <span className={CSS.count}>
-                可用 {probeRows.filter((row) => row.verdict === 'ok').length} / {probeRows.length}
-              </span>
-            </div>
-            <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>
-              {probeRows.map((row, index) => (
-                <div
-                  key={row.id}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(180px, 1.4fr) 92px minmax(120px, 1fr) 84px',
-                    gap: '12px',
-                    alignItems: 'center',
-                    padding: '6px 14px',
-                    fontSize: '12px',
-                    borderBottom: index === probeRows.length - 1 ? 'none' : `1px solid ${CSS_VAR.border}`,
-                  }}
-                >
-                  <code style={{ ...MONO, ...ELLIPSIS, color: CSS_VAR.labelPrimary }} title={row.id}>{row.id}</code>
-                  <span style={{ color: VERDICT_COLOR[row.verdict] ?? CSS_VAR.labelSecondary }}>{row.label}</span>
-                  <span style={{ ...ELLIPSIS, color: CSS_VAR.labelTertiary }} title={row.detail}>{row.detail || '—'}</span>
-                  <span>
-                    {row.verdict === 'ok' && !row.known
-                      ? (
-                        <button type="button" className={CSS.checkinButton} onClick={() => void addExtra(row.id, true)}>
-                          加入
-                        </button>
-                      )
-                      : row.extra
-                        ? (
-                          <button type="button" className={CSS.checkinButton} onClick={() => void addExtra(row.id, false)}>
-                            移除
-                          </button>
-                        )
-                        : null}
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
         )
