@@ -70,7 +70,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
               "thinking": {"mode": "never"} } ] }
 ```
 
-`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下：**目录给的模型就是选择器里的模型**。只有两个触发点：
+`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下。触发点有三个：
 
 - 插件启动一次
 - 卡片上的「刷新模型列表」按钮（`POST /api/dumate/refresh-models`）
@@ -84,7 +84,18 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 1. **冷启动兜底** —— 第一次发现完成前先有东西可选；
 2. **元数据兜底** —— 目录某行缺 `limit` 时用它补；
-3. **人工判定兜底** —— `reasoning` / `vision` 这类目录不可信的字段以它为准。
+3. **人工判定兜底** —— `reasoning` / `vision` 这类目录不可信的字段以它为准；
+4. **并集成员** —— 见下。
+
+### 目录与内置表是并集，不是替换
+
+三层并集，优先级从高到低：**网关目录 → 内置实测表 → 手动 `extraModels`**。
+
+同名 id 以目录的元数据为准；目录没返回的内置模型**保留**。
+
+这是踩过的坑：最早写的是"目录说什么就是什么"。那有个实际问题 —— 目录只要返回得少（上游抖动、部分接口故障、账号权限受限只下发几条），内置 15 个里没被返回的会全部消失，选择器从 15 个突然塌到 2–3 个。
+
+代价是百度下线的模型仍留在选择器里。但选它会得到上游的明确报错（不是静默跑错模型），而反过来的代价是一次网络抖动就清空目录——两者不对称，选危害小的。
 
 这与 `dsh-codearts-connect` 的 `CodeArtsCatalog` 同一取向（那边从空目录起步、静态表只补参数）。
 
@@ -155,7 +166,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 70 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 71 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

@@ -77,12 +77,29 @@ function entry(id, context = 200_000, output = 32_000) {
   return { id, name: id.toUpperCase(), context, output, vision: false, reasoning: false }
 }
 
-test('目录发现会替换模型清单', () => {
+test('目录发现与内置表取并集，不整份替换', () => {
   const catalog = new DumateCatalog()
   assert.equal(catalog.discovered, false)
-  catalog.setDiscovered([entry('a-model'), entry('b-model')])
+  catalog.setDiscovered([entry('a-model', 500_000), entry('b-model', 400_000)])
   assert.equal(catalog.discovered, true)
-  assert.deepEqual(catalog.all().map((model) => model.id), ['a-model', 'b-model'])
+  const ids = catalog.all().map((model) => model.id)
+  // 目录给的进来了
+  assert.equal(ids.includes('a-model'), true)
+  assert.equal(ids.includes('b-model'), true)
+  // 内置表里目录没给的**保留** —— 这是关键：目录返回得少不该清空选择器
+  assert.equal(ids.includes('deepseek-v41-flash'), true)
+  assert.equal(ids.includes('glm-53'), true)
+  assert.equal(ids.length, MODELS.length + 2)
+})
+
+test('目录条目的元数据优先于内置表', () => {
+  const catalog = new DumateCatalog()
+  const before = catalog.get('deepseek-v41-flash').context
+  catalog.setDiscovered([entry('deepseek-v41-flash', 512_000, 64_000)])
+  const after = catalog.get('deepseek-v41-flash')
+  assert.notEqual(before, 512_000, '前置条件：内置值与目录值不同才有意义')
+  assert.equal(after.context, 512_000)
+  assert.equal(after.output, 64_000)
 })
 
 test('目录发现不清空用户的禁用清单', () => {
@@ -121,17 +138,25 @@ test('目录条目缺上下文/输出时整个丢弃', () => {
     { id: 'zero', name: 'x', context: 0, output: 0 },
     { id: '', name: 'x', context: 1, output: 1 },
   ])
-  assert.deepEqual(catalog.all().map((model) => model.id), ['good'])
+  const ids = catalog.all().map((model) => model.id)
+  // 合格的进来了；不合格的连 id 都没有
+  assert.equal(ids.includes('good'), true)
+  assert.equal(ids.includes('no-context'), false)
+  assert.equal(ids.includes('no-output'), false)
+  assert.equal(ids.includes('zero'), false)
+  assert.equal(ids.includes(''), false)
 })
 
 test('目录发现按 id 去重，空的/非法输入不覆盖现有目录', () => {
   const catalog = new DumateCatalog()
   catalog.setDiscovered([entry('a'), entry('a'), entry('b')])
-  assert.deepEqual(catalog.all().map((model) => model.id), ['a', 'b'])
+  const afterFirst = catalog.all().map((model) => model.id)
+  assert.equal(afterFirst.filter((id) => id === 'a').length, 1, '重复 id 应去重')
+  assert.equal(afterFirst.includes('b'), true)
   // 空数组 / 非数组不该把目录清空
   catalog.setDiscovered([])
   catalog.setDiscovered(null)
-  assert.deepEqual(catalog.all().map((model) => model.id), ['a', 'b'])
+  assert.deepEqual(catalog.all().map((model) => model.id), afterFirst)
 })
 
 test('目录与 extraModels 合并：extra 补目录没有的 id', () => {
