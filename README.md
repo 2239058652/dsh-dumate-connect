@@ -63,9 +63,16 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 **加模型靠改配置，不靠点按钮**：参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，写进 `cordis.patch.yml` 的 `extraModels: [...]` 即可。早先有个「探测可用模型」按钮做这件事，已删除 —— 它一次要打 22 个请求，而这个网关按**用户突发**限流（`user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复），点一次就可能把自己打进限流窗口。
 
-思考开关：`deepseek-v41-flash` 与 `kimi-k31` 选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
+思考开关：**只有 `deepseek-v41-flash`** 一个。选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
 
-`glm-53` 发 `disabled` 仍产出推理（实测 564 字符），`kimi-k3` 发 `disabled` 直接被后端拒（HTTP 400），这三个（含 `glm-53-flash`）都不标思考能力 —— 标了会给出「关不掉」的假开关。
+其余模型都不标思考能力，各有原因：
+
+- `glm-53`：发 `disabled` 仍产出推理（实测 564 字符），关了关不掉；
+- `kimi-k3`：发 `disabled` 直接被后端拒（HTTP 400）；
+- `kimi-k31`：单发 `thinking` 字段能通，但**插件实际发出的完整请求**（带 tools / stream_options）被 `qianfan.baidubce.com/v2` 判 `malformed_json`（HTTP 400）。当时只验了最少字段就上线，是验证不足；现已撤回标记，退回「一个字节都不改写」；
+- `glm-53-flash`：未测到（当时网关一直 429），没有证据就不标。
+
+教训：**验证要按插件实际发出的请求验，不能只验最少字段** —— 少一个 `tools` 或 `stream_options` 就可能换一条上游分支。
 
 ## 签到
 
