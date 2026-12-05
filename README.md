@@ -59,11 +59,38 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 模型
 
-内置 15 个已验证可用的 id（`lib/models.mjs`），是主清单。
+**模型列表是从网关接口实时拉的。**
 
-网关其实**有** `GET /gateway/apis/v1/models` 端点（早先以为没有，是错的）。`lib/discovery.mjs` 会用它做运行时发现：拉到的 id 里，凡是我们没登记、且不是内部管线（`llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts`）的，作为 `discovered` 出现在 status 里。
+`GET https://dumate-svc.baidu.com/gateway/apis/v1/models` 返回带完整元数据的目录：
 
-它是**补充而不是替代**：目录里混着内部件，「有目录项」也不等于「这个账号有调用权限」，所以内置清单仍是权威，新 id 只提示、不自动启用。
+```jsonc
+{ "data": [ { "id": "deepseek-v41-flash",
+              "limit": {"input": 1000000, "output": 384000},
+              "modalities": {"input": ["text"], "output": ["text"]},
+              "thinking": {"mode": "never"} } ] }
+```
+
+`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下：**目录给的模型就是选择器里的模型**。三个触发点：
+
+- 插件启动
+- 每小时一次
+- 卡片上的「刷新模型列表」按钮（`POST /api/dumate/refresh-models`，绕过 TTL）
+
+`lib/models.mjs` 那 15 个不再是"目录"，而是三件事：
+
+1. **冷启动兜底** —— 第一次发现完成前先有东西可选；
+2. **元数据兜底** —— 目录某行缺 `limit` 时用它补；
+3. **人工判定兜底** —— `reasoning` / `vision` 这类目录不可信的字段以它为准。
+
+这与 `dsh-codearts-connect` 的 `CodeArtsCatalog` 同一取向（那边从空目录起步、静态表只补参数）。
+
+**过滤规则**（目录有 50+ 条，混着内部件）：
+
+- 内部管线：`llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts`
+- 路由档位：`model-text` 与 `dm-auto-model/*.L{0,1,2}`（服务端二次路由，不是具体模型）—— 见 `EXCLUDED_IDS`
+- 没有上下文/输出上限、或输入模态不含 `text` 的行
+
+**拉取失败不清空目录**：网络失败、3xx 跳转、空列表都只是保留现有目录。让选择器瞬间变空比"目录里有个已下线的模型"糟得多。失败原因在 status 的 `discoveryState()` 里。
 
 **加模型靠改配置，不靠点按钮**：参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，写进 `cordis.patch.yml` 的 `extraModels: [...]` 即可。早先有个「探测可用模型」按钮做这件事，已删除 —— 它一次要打 22 个请求，而这个网关按**用户突发**限流（`user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复），点一次就可能把自己打进限流窗口。
 
@@ -117,14 +144,14 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 已知限制
 
 - **费用恒为 0，但 token 用量是真的**：套餐按积分计费，没有可读的每 token 单价，所以模型描述里 `cost` 记 0；用量能正常回传（网关卡要 `stream_options.include_usage`，pi-ai 默认就带）。
-- **模型 id 靠内置清单**：`/models` 端点能发现新 id，但那是"目录里有"不是"这个账号能用"，所以仍需人工确认。
+- **模型目录依赖网关接口**：拉不到时沿用上一次（冷启动时是内置 15 个），不会清空。
 - **上游按用户突发限流**：短窗口连发就回 `429 user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复。这不是账号被封，日额度按订阅等级计、很充裕。插件把 429 直接抛给你、**不自动重试**（宿主默认会对 `RATE_LIMIT` 重试 5 次，只会把窗口拖长）。
 - **设置卡片的 provider 命名空间**：`settingsNs: 'dumate'`，与 lingxi 的写法一致。
 
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 57 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 62 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

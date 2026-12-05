@@ -8,7 +8,7 @@
  */
 
 import Schema from '@deepseek-ai/schemastery'
-import { DumateAuth } from './lib/auth.mjs'
+import { DumateAuth, readStoredAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
 import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
 import { DumateUsageLedger } from './lib/usage.mjs'
@@ -58,9 +58,9 @@ export function apply(ctx, config = {}) {
   // 卸载前把节流中未写盘的那批刷掉，否则最后几次请求会丢。
   const ledger = new DumateUsageLedger({ logger: ctx.logger })
   ctx.effect(() => () => ledger.flush())
-  // 运行时模型目录：网关其实有 `/models` 端点（之前误以为没有）。
-  // 只用来发现未登记的 id，内置清单仍是主目录。
-  const discovery = new DumateDiscovery({ logger: ctx.logger })
+  // 运行时模型目录：网关确实有 `/models` 端点（之前误以为没有）。
+  // 拉到之后提交给 catalog，选择器里就是网关当前给的东西。
+  const discovery = new DumateDiscovery({ catalog, logger: ctx.logger })
 
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
@@ -119,13 +119,41 @@ export function apply(ctx, config = {}) {
   /**
    * 目录变了之后必须做的一件事。
    *
-   * dumate 的 adapter 直接读 `catalog`（`getModels` 每次调用都重算），所以没有
-   * 内部快照要重建；但前端模型选择器监听 `llm/models-updated(provider)`，
-   * 收到才重新拉 `listModels()`。不广播的话界面要手动刷新才看得到。
+   * adapter 的 `getModels` 每次调用都读 catalog，所以没有内部快照要重建；
+   * 但前端模型选择器监听 `llm/models-updated(provider)`，收到才重新拉
+   * `listModels()`。不广播的话界面要手动刷新才看得到。
    */
   const announceModels = () => {
     ctx.events.emit('llm/models-updated', PROVIDER_ID)
   }
+
+  /**
+   * 拉一次模型目录并广播。
+   *
+   * 三处触发：启动、每小时、设置卡片上的「刷新」。
+   *
+   * 换 token 失败（未登录 / Cookie 过期）时静默跳过 —— 让状态页自己去报那个错。
+   */
+  const refreshModels = async (force = false) => {
+    try {
+      const account = readStoredAuth()?.account
+      const token = await auth.token()
+      const result = await discovery.refresh({
+        token,
+        ...(typeof account?.id === 'string' ? { accountId: account.id } : {}),
+        force,
+      })
+      if (result !== undefined) announceModels()
+      return result
+    } catch (error) {
+      ctx.logger.debug('dsh-dumate-connect: 刷新模型目录未执行', error?.message ?? error)
+      return undefined
+    }
+  }
+  void refreshModels()
+  const modelTimer = setInterval(() => void refreshModels(), 60 * 60 * 1000)
+  modelTimer.unref?.()
+  ctx.effect(() => () => clearInterval(modelTimer))
 
   const settings = {
     blockedIds: () => catalog.blockedIds(),
@@ -135,6 +163,15 @@ export function apply(ctx, config = {}) {
       catalog.setBlocked(modelStore.blocked())
       announceModels()
     },
+    /** 卡片上的「刷新模型列表」：强制重新拉网关目录（绕过 TTL）。 */
+    refreshModels,
+    discoveryState: () => ({
+      // 已经成功发现过目录
+      loaded: catalog.discovered,
+      count: catalog.all().length,
+      ...(discovery.peek() === undefined ? {} : { at: discovery.peek().at }),
+      ...(discovery.lastError === undefined ? {} : { error: discovery.lastError }),
+    }),
   }
 
   // 配置被改写（热重载、手改 cordis.patch.yml）时同步一次。禁用清单已搬到

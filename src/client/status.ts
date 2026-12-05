@@ -9,6 +9,7 @@ export const MODELS_PATH = '/api/dumate/models'
 export const CREDENTIAL_PATH = '/api/dumate/credential'
 export const CHECK_IN_PATH = '/api/dumate/check-in'
 export const USAGE_PATH = '/api/dumate/usage'
+export const REFRESH_MODELS_PATH = '/api/dumate/refresh-models'
 
 export interface DumateModelView {
   id: string
@@ -64,8 +65,8 @@ export interface DumateStatus {
   /**
    * 网关 `/models` 里存在、但内置清单没登记的 id。
    *
-   * 只作提示：目录里有不等于这个账号能调用，所以不自动进选择器。
-   * 宿主还没拉到目录时不出现这个字段。
+   * 目录发现成功后这些 id 已经进目录了（`discovery` 会把结果提交给 catalog），
+   * 所以这个字段现在只用来标注"这几个是运行时才发现的"，方便核对。
    */
   discovered?: string[]
   checkIn?: DumateCheckIn
@@ -104,6 +105,26 @@ export async function setModelDisabled(modelId: string, disabled: boolean): Prom
 /** 校验并保存一份新 Cookie。 */
 export async function saveCredential(cookie: string): Promise<{ account: { name: string; id: string } }> {
   return postJson(CREDENTIAL_PATH, { cookie })
+}
+
+/** 强制重新拉网关模型目录（绕过服务端 TTL）。 */
+export interface RefreshModelsResult {
+  total: number
+  enabledCount: number
+  /** 目录里新发现、不在内置清单里的 id。 */
+  discovered: string[]
+  /** 目录拉取时刻（epoch ms）。 */
+  at: number
+}
+
+export async function refreshModels(): Promise<RefreshModelsResult> {
+  const value = await postJson<Partial<RefreshModelsResult>>(REFRESH_MODELS_PATH, {})
+  return {
+    total: Number(value.total ?? 0),
+    enabledCount: Number(value.enabledCount ?? 0),
+    discovered: Array.isArray(value.discovered) ? value.discovered : [],
+    at: Number(value.at ?? Date.now()),
+  }
 }
 
 export interface CheckInResult extends DumateCheckIn {

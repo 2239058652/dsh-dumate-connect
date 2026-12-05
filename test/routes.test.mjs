@@ -62,6 +62,7 @@ test('注册了全部预期路由', () => {
       '/api/dumate/check-in',
       '/api/dumate/credential',
       '/api/dumate/models',
+      '/api/dumate/refresh-models',
       '/api/dumate/status',
       '/api/dumate/usage',
     ].sort(),

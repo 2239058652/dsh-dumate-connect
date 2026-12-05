@@ -19,6 +19,7 @@ import {
   formatStamp,
   formatWindow,
   packSourceLabel,
+  refreshModels,
   saveCredential,
   setModelDisabled,
 } from './status.ts'
@@ -214,6 +215,7 @@ export function DumateCard(): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   const [packsOpen, setPacksOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
     ensureStyles()
@@ -275,8 +277,7 @@ export function DumateCard(): React.JSX.Element {
     }
   }
 
-  const saveCookie = async (): Promise<void> => {
-    setSaving(true)
+  const saveCookie = async (): Promise<void> => {    setSaving(true)
     setError(undefined)
     try {
       await saveCredential(cookieText)
@@ -287,6 +288,26 @@ export function DumateCard(): React.JSX.Element {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
       setSaving(false)
+    }
+  }
+
+  /**
+   * 强制重新拉网关模型目录。
+   *
+   * 与卡片顶部的「↻」不同：那个只是刷状态页的缓存，这个是让宿主真的去
+   * `GET /models` 并把结果提交给目录 —— 之后模型选择器里就是网关当前给的东西。
+   */
+  const runRefreshModels = async (): Promise<void> => {
+    setRefreshing(true)
+    setError(undefined)
+    try {
+      await refreshModels()
+      // 目录变了，重新读一次状态（新模型与启用数都会变）
+      await load(undefined, true)
+    } catch (failure: unknown) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setRefreshing(false)
     }
   }
 
@@ -398,7 +419,28 @@ export function DumateCard(): React.JSX.Element {
       <div className={CSS.section}>
         <div className={CSS.sectionHead}>
           <span>模型</span>
-          <span className={CSS.count}>{status?.enabledCount ?? 0} / {status?.totalModelCount ?? 0} 启用</span>
+          <span className={CSS.count}>
+            {status?.enabledCount ?? 0} / {status?.totalModelCount ?? 0} 启用
+          </span>
+        </div>
+
+        <div className={CSS.tools}>
+          <button
+            type="button"
+            className={CSS.checkinButton}
+            disabled={refreshing || !signedIn}
+            onClick={() => void runRefreshModels()}
+            title="重新拉取网关的模型目录"
+          >
+            {refreshing ? '刷新中…' : '刷新模型列表'}
+          </button>
+          {status?.discovered === undefined || status.discovered.length === 0
+            ? null
+            : (
+              <span className={CSS.hint}>
+                {`运行时发现 ${status.discovered.length} 个新模型：${status.discovered.join('、')}`}
+              </span>
+            )}
         </div>
 
         <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>
@@ -461,18 +503,6 @@ export function DumateCard(): React.JSX.Element {
             </div>
           ))}
         </div>
-
-        {/* 网关 /models 里有、但内置清单没登记的 id。只提示，不自动启用 ——
-            "目录里有"不等于"这个账号能调用"，加不加由用户决定（写 extraModels）。 */}
-        {status?.discovered === undefined || status.discovered.length === 0
-          ? null
-          : (
-            <p className={CSS.hint}>
-              {`网关目录里还有 ${status.discovered.length} 个未登记的 id：`}
-              <code style={MONO}>{status.discovered.join('、')}</code>
-              {'。要启用请把它们写进 cordis.patch.yml 的 extraModels。'}
-            </p>
-          )}
       </div>
 
       <div className={CSS.tools}>
