@@ -59,7 +59,11 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 模型
 
-内置 15 个已验证可用的 id（`lib/models.mjs`）。网关**没有 `/models` 端点**，所以清单是静态的。
+内置 15 个已验证可用的 id（`lib/models.mjs`），是主清单。
+
+网关其实**有** `GET /gateway/apis/v1/models` 端点（早先以为没有，是错的）。`lib/discovery.mjs` 会用它做运行时发现：拉到的 id 里，凡是我们没登记、且不是内部管线（`llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts`）的，作为 `discovered` 出现在 status 里。
+
+它是**补充而不是替代**：目录里混着内部件，「有目录项」也不等于「这个账号有调用权限」，所以内置清单仍是权威，新 id 只提示、不自动启用。
 
 **加模型靠改配置，不靠点按钮**：参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，写进 `cordis.patch.yml` 的 `extraModels: [...]` 即可。早先有个「探测可用模型」按钮做这件事，已删除 —— 它一次要打 22 个请求，而这个网关按**用户突发**限流（`user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复），点一次就可能把自己打进限流窗口。
 
@@ -74,6 +78,27 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 教训：**验证要按插件实际发出的请求验，不能只验最少字段** —— 少一个 `tools` 或 `stream_options` 就可能换一条上游分支。
 
+## 请求身份头
+
+每次聊天请求带这些头，与官方客户端抓包一致（来源：`MYCF711/magpie-dumate-plus` 的 `src/chat.mjs`，2026-12-04）：
+
+| 头 | 值 |
+|---|---|
+| `X-Dumate-Client-Type` | `web` |
+| `X-Dumate-Prd-Source` | `personal` |
+| `X-Dumate-Account-Id` | 登录态里的 `bceAccountId` |
+| `X-Appbuilder-Dumate-Account-Id` | 同上（两处都要） |
+| `X-Dumate-Device-Id` | 设备指纹 `1\|windows.<64hex>` |
+
+**设备 ID**（`lib/device.mjs`）由本机 MachineGuid 派生：`hex(HMAC-SHA256(key=MachineGuid, msg="qianfan"))`。降级链：注册表 MachineGuid → 已落盘值 → 随机 GUID 派生后落盘（`~/.dsh/.dumate-device.json`，0600）。
+
+**没有发的东西，以及为什么**：
+
+- `X-Dumate-Request-Id` / `Baggage` / `Traceparent`：参考实现每请求新生成，但 pi-ai 的 profile 头是静态字典（只在目录版本变化时重建），做不到逐请求生成。而 `dumate2api` 的实测代码只发 Authorization + Client-Type + Account-Id 就能聊天，说明这三个非必需。发一个不变化的"请求 id"是错的。
+- 自定义 `User-Agent`：参考实现的聊天 UA 是 `Go-http-client/… DumateApp/…`（官方走 Go 后端），但 `dsh-llm-pi-ai` 的 `requestHeaders()` 把 `user-agent` 列为保留头，会先过滤我们的值再填宿主自己的 `deepseek-harness/<ver>`。**任何适配器都改不了 UA。**
+
+**这些头能否改善限流：未验证。** 参考实现自己写「不保证绕过任何风控」。加它们是因为与官方抓包一致。
+
 ## 签到
 
 插件启动时与之后每小时各试一次（接口幂等），当天已领就是空操作。也可以手动点卡片上的「领取」。
@@ -81,14 +106,14 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 已知限制
 
 - **费用恒为 0，但 token 用量是真的**：套餐按积分计费，没有可读的每 token 单价，所以模型描述里 `cost` 记 0；用量能正常回传（网关卡要 `stream_options.include_usage`，pi-ai 默认就带）。
-- **没有 `/models` 端点**：id 清单是内置静态表，百度改名后要改 `lib/models.mjs`。
+- **模型 id 靠内置清单**：`/models` 端点能发现新 id，但那是"目录里有"不是"这个账号能用"，所以仍需人工确认。
 - **上游按用户突发限流**：短窗口连发就回 `429 user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复。这不是账号被封，日额度按订阅等级计、很充裕。插件把 429 直接抛给你、**不自动重试**（宿主默认会对 `RATE_LIMIT` 重试 5 次，只会把窗口拖长）。
 - **设置卡片的 provider 命名空间**：`settingsNs: 'dumate'`，与 lingxi 的写法一致。
 
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs   # 39 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 54 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

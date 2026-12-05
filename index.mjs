@@ -12,6 +12,7 @@ import { DumateAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
 import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
 import { DumateUsageLedger } from './lib/usage.mjs'
+import { DumateDiscovery } from './lib/discovery.mjs'
 import { createDumateAdapter } from './lib/adapter.mjs'
 import { registerDumateRoutes } from './lib/web.mjs'
 import { MODELS, PROVIDER_ID } from './lib/models.mjs'
@@ -57,6 +58,9 @@ export function apply(ctx, config = {}) {
   // 卸载前把节流中未写盘的那批刷掉，否则最后几次请求会丢。
   const ledger = new DumateUsageLedger({ logger: ctx.logger })
   ctx.effect(() => () => ledger.flush())
+  // 运行时模型目录：网关其实有 `/models` 端点（之前误以为没有）。
+  // 只用来发现未登记的 id，内置清单仍是主目录。
+  const discovery = new DumateDiscovery({ logger: ctx.logger })
 
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
@@ -168,7 +172,7 @@ export function apply(ctx, config = {}) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
-    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger })
+    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger, discovery })
   })
 
   ctx.logger.info(
