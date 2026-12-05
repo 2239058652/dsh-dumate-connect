@@ -155,7 +155,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 63 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 70 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

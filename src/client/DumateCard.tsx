@@ -430,7 +430,7 @@ export function DumateCard(): React.JSX.Element {
             className={CSS.checkinButton}
             disabled={refreshing || !signedIn}
             onClick={() => void runRefreshModels()}
-            title="重新拉取网关的模型目录"
+            title="重新拉取网关的模型目录（插件只在启动时自动拉一次）"
           >
             {refreshing ? '刷新中…' : '刷新模型列表'}
           </button>
@@ -438,7 +438,7 @@ export function DumateCard(): React.JSX.Element {
             ? null
             : (
               <span className={CSS.hint}>
-                {`运行时发现 ${status.discovered.length} 个新模型：${status.discovered.join('、')}`}
+                {`其中 ${status.discovered.length} 个不在内置清单里（由网关目录提供）：${status.discovered.join('、')}`}
               </span>
             )}
         </div>

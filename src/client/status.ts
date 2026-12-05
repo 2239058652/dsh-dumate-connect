@@ -19,8 +19,6 @@ export interface DumateModelView {
   vision: boolean
   reasoning: boolean
   disabled: boolean
-  /** 由 `extraModels` 配置额外加入的（不在内置 15 个里）。 */
-  extra: boolean
 }
 
 /** 签到快照：今天领没领、累计天数、累计签到积分。 */
