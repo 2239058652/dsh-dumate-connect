@@ -90,7 +90,18 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 | `X-Appbuilder-Dumate-Account-Id` | 同上（两处都要） |
 | `X-Dumate-Device-Id` | 设备指纹 `1\|windows.<64hex>` |
 
-**设备 ID**（`lib/device.mjs`）由本机 MachineGuid 派生：`hex(HMAC-SHA256(key=MachineGuid, msg="qianfan"))`。降级链：注册表 MachineGuid → 已落盘值 → 随机 GUID 派生后落盘（`~/.dsh/.dumate-device.json`，0600）。
+**设备 ID**（`lib/device.mjs`）：`1|windows.` + `hex(HMAC-SHA256(key=GUID, msg="qianfan"))`。
+
+取值顺序是 **已落盘 → 本机 MachineGuid → 随机 GUID**，落盘在 `~/.dsh/.dumate-device.json`（0600）。
+
+落盘优先于 MachineGuid，是刻意的：
+
+- 不必每次启动都跑 `reg`（同步子进程，会阻塞插件加载）；
+- 参考实现的选择也是「每账号独立虚拟设备」优先、本机真实指纹只作可选模式。它的理由是不把使用者本机的真实指纹发给服务端。
+
+代价：把 `~/.dsh` 整个复制到另一台机器会沿用旧设备 ID。
+
+**换账号会自动重建身份头**：`X-Dumate-Account-Id` 是在 profile 构建时算一次的静态字典，所以写入/删除 Cookie 后都会调 `catalog.invalidate()` 让 adapter 重建快照 —— 否则换账号后请求里的账号头还是上一个账号的。
 
 **没有发的东西，以及为什么**：
 
@@ -113,7 +124,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 54 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 56 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

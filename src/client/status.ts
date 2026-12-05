@@ -61,6 +61,13 @@ export interface DumateStatus {
   models: DumateModelView[]
   enabledCount: number
   totalModelCount: number
+  /**
+   * 网关 `/models` 里存在、但内置清单没登记的 id。
+   *
+   * 只作提示：目录里有不等于这个账号能调用，所以不自动进选择器。
+   * 宿主还没拉到目录时不出现这个字段。
+   */
+  discovered?: string[]
   checkIn?: DumateCheckIn
   error?: string
 }

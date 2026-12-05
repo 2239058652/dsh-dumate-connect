@@ -461,6 +461,18 @@ export function DumateCard(): React.JSX.Element {
             </div>
           ))}
         </div>
+
+        {/* 网关 /models 里有、但内置清单没登记的 id。只提示，不自动启用 ——
+            "目录里有"不等于"这个账号能调用"，加不加由用户决定（写 extraModels）。 */}
+        {status?.discovered === undefined || status.discovered.length === 0
+          ? null
+          : (
+            <p className={CSS.hint}>
+              {`网关目录里还有 ${status.discovered.length} 个未登记的 id：`}
+              <code style={MONO}>{status.discovered.join('、')}</code>
+              {'。要启用请把它们写进 cordis.patch.yml 的 extraModels。'}
+            </p>
+          )}
       </div>
 
       <div className={CSS.tools}>

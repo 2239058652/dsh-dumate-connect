@@ -153,16 +153,32 @@ test('签到路由区分登录失效与普通失败', async () => {
   assert.equal((await other.call('/api/dumate/check-in', 'POST')).status, 502)
 })
 
-test('DELETE credential 清掉登录文件', async () => {
-  const { call } = harness()
+test('DELETE credential 清掉登录文件，并让目录失效以重建身份头', async () => {
+  const { call, catalog } = harness()
   const { writeFileSync } = await import('node:fs')
   writeFileSync(process.env.DUMATE_AUTH_FILE, JSON.stringify({ version: 1, cookie: 'bce-sessionid=x' }))
   assert.equal(existsSync(process.env.DUMATE_AUTH_FILE), true)
+  const versionBefore = catalog.version
 
   const { status, json } = await call('/api/dumate/credential', 'DELETE')
   assert.equal(status, 200)
   assert.equal(json.ok, true)
   assert.equal(existsSync(process.env.DUMATE_AUTH_FILE), false)
+  // 身份头是 buildProfile() 里算一次的静态字典；不失效就会一直带着旧账号 id
+  assert.equal(catalog.version > versionBefore, true, 'DELETE credential 应触发目录失效')
+})
+
+test('保存新 Cookie 后目录失效，身份头才会跟着换', async () => {
+  // 这条不实际发请求：verifyCookie 会打真网，测试不该依赖它。
+  // 只验证「写入成功后必须调用 invalidate()」这个契约的另一半 —— catalog 的语义。
+  const catalog = new DumateCatalog()
+  const before = catalog.version
+  catalog.invalidate()
+  assert.equal(catalog.version > before, true)
+  // 幂等自增：连续两次失效要都推进版本，否则 adapter 可能比对不出变化
+  const afterFirst = catalog.version
+  catalog.invalidate()
+  assert.equal(catalog.version > afterFirst, true)
 })
 
 test('没有账本时 usage 路由如实说未启用', async () => {

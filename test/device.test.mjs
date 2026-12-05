@@ -7,7 +7,7 @@
 
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -48,19 +48,29 @@ test('注入 GUID 时不读注册表，结果可复现', () => {
   const path = join(dir, 'dev.json')
   const id = resolveDeviceId({ path, guid, force: true })
   assert.equal(id, deriveDeviceId(guid))
-  assert.equal(existsSync(path), true)
+  // 注入路径是纯计算：不产生落盘副作用
+  assert.equal(existsSync(path), false)
 })
 
-test('落盘后可读回：第二个实例（无缓存）拿到同一个 id', () => {
+test('落盘后可读回：第二次（不注入 GUID）拿到同一个 id', () => {
   const path = join(dir, 'dev.json')
-  // 第一次用注入的 GUID 落盘
-  const first = resolveDeviceId({ path, guid: 'some-guid', force: true })
-  const written = JSON.parse(readFileSync(path, 'utf8'))
-  assert.equal(written.id, first)
-  assert.equal(typeof written.at, 'string')
-  // 第二次不注入 GUID：读注册表（沙箱里读不到）→ 落到「已落盘的值」
+  // 先手工写一份合法值，模拟"上次已落盘"
+  const persisted = deriveDeviceId('persisted-guid')
+  writeFileSync(path, JSON.stringify({ id: persisted }))
+  // 不注入 GUID：应当**优先命中落盘值**，而不是去读注册表。
+  // 这条断言不依赖运行环境 —— 若顺序写反（注册表优先），真机上会返回 MachineGuid 的值而失败。
   const second = resolveDeviceId({ path, force: true })
-  assert.equal(second, first)
+  assert.equal(second, persisted)
+})
+
+test('注入 GUID 不污染进程内缓存', () => {
+  const path = join(dir, 'dev.json')
+  const persisted = deriveDeviceId('cached-guid')
+  writeFileSync(path, JSON.stringify({ id: persisted }))
+  // 先做一次注入调用
+  resolveDeviceId({ path, guid: 'other-guid', force: true })
+  // 缓存不该被注入值改写
+  assert.equal(resolveDeviceId({ path, force: true }), persisted)
 })
 
 test('落盘文件损坏时退化成重新派生，不抛', () => {
