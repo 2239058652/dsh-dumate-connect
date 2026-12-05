@@ -130,7 +130,19 @@ export function apply(ctx, config = {}) {
   /**
    * 拉一次模型目录并广播。
    *
-   * 三处触发：启动、每小时、设置卡片上的「刷新」。
+   * 两处触发：**启动时一次**、卡片上的「刷新模型列表」。
+   *
+   * ## 为什么不做定时刷新
+   *
+   * `dsh-codearts-connect` 是启动 + 每小时，但它的理由在这里不成立：那边模型
+   * **按账号授予且会变**（账号刚被开通的模型要立刻可见）。DuMate 是个人订阅，
+   * 运行期不会突然多出或收回模型 —— 内置清单从 2026-11-16 到 12-05 两周半没变过。
+   *
+   * 而定时刷新是有代价的：这个网关按用户突发限流，多一次请求多一分风险；
+   * `/models` 是否计入限流无法验证（没实际打过）。既然手动刷新按钮就在卡片上，
+   * 网关真换了模型点一下即可，没必要每小时去问。
+   *
+   * 失败也不要紧：目录保留现有内容（冷启动时是内置 15 个），选择器不会变空。
    *
    * 换 token 失败（未登录 / Cookie 过期）时静默跳过 —— 让状态页自己去报那个错。
    */
@@ -151,9 +163,6 @@ export function apply(ctx, config = {}) {
     }
   }
   void refreshModels()
-  const modelTimer = setInterval(() => void refreshModels(), 60 * 60 * 1000)
-  modelTimer.unref?.()
-  ctx.effect(() => () => clearInterval(modelTimer))
 
   const settings = {
     blockedIds: () => catalog.blockedIds(),

@@ -70,11 +70,15 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
               "thinking": {"mode": "never"} } ] }
 ```
 
-`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下：**目录给的模型就是选择器里的模型**。三个触发点：
+`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下：**目录给的模型就是选择器里的模型**。只有两个触发点：
 
-- 插件启动
-- 每小时一次
-- 卡片上的「刷新模型列表」按钮（`POST /api/dumate/refresh-models`，绕过 TTL）
+- 插件启动一次
+- 卡片上的「刷新模型列表」按钮（`POST /api/dumate/refresh-models`）
+- 保存新 Cookie 之后（换账号可能换出一批不同的可用模型）
+
+**不做定时刷新。** `dsh-codearts-connect` 是启动 + 每小时，但它的模型**按账号授予且会变**（账号刚被开通的模型要立刻可见）。DuMate 是个人订阅，运行期不会突然多出或收回模型 —— 内置那份清单从 2026-11-16 到 12-05 两周半没变过。而这个网关按用户突发限流，多问一次就多一分风险，`/models` 是否计入限流又无法验证。手动按钮就在卡片上，真变了点一下即可。
+
+`status` 路由**不触发**目录拉取（打开卡片不等于向上游发请求），只读已有结果。
 
 `lib/models.mjs` 那 15 个不再是"目录"，而是三件事：
 
@@ -151,7 +155,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 62 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 63 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```

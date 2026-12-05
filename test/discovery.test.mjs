@@ -177,6 +177,22 @@ test('空目录不算成功（不覆盖现有目录）', async () => {
   assert.equal(catalog.all().length, before)
 })
 
+test('插件入口没有定时刷新目录（只有启动一次 + 手动按钮）', async () => {
+  // 守护用例：dsh-codearts-connect 是启动 + 每小时，但它的模型按账号授予且会变，
+  // DuMate 是个人订阅、运行期模型不会变，多问一次只是多一分限流风险。
+  // 有人要是把定时器加回来，这里会挂。
+  const { readFileSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const source = readFileSync(fileURLToPath(new URL('../index.mjs', import.meta.url)), 'utf8')
+  assert.equal(
+    /setInterval\(\s*\(\)\s*=>\s*void\s+refreshModels/.test(source),
+    false,
+    'index.mjs 里不该有定时刷新模型目录的 setInterval',
+  )
+  // 但启动时那次要在
+  assert.match(source, /void refreshModels\(\)/, '启动时应当拉一次')
+})
+
 test('TTL 内不重复请求，force 才重新拉', async () => {
   const { fetch, calls } = fetcherOf({ data: [row('x')] })
   const discovery = new DumateDiscovery({ fetcher: fetch })
