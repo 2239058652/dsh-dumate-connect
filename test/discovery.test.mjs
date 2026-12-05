@@ -40,6 +40,28 @@ test('拉到目录后给出未登记的 id，排除内部管线', async () => {
   assert.equal(result.ids.includes('deepseek-v41-flash'), true)
 })
 
+test('刻意排除的路由档位不算"发现新模型"', async () => {
+  // 这 7 个 id 在网关目录里真实存在，但我们主动不要它们。
+  // 不排除的话每次拉目录都会报 7 条假警报。
+  const { fetch } = fetcherOf({
+    data: [
+      { id: 'model-text' },
+      { id: 'dm-auto-model/text.L0' },
+      { id: 'dm-auto-model/text.L1' },
+      { id: 'dm-auto-model/text.L2' },
+      { id: 'dm-auto-model/mm.L0' },
+      { id: 'dm-auto-model/mm.L1' },
+      { id: 'dm-auto-model/mm.L2' },
+      { id: 'genuinely-new' },
+    ],
+  })
+  const discovery = new DumateDiscovery({ fetcher: fetch })
+  const result = await discovery.refresh({ token: 't' })
+  assert.deepEqual(result.unknown, ['genuinely-new'])
+  // 目录里仍然记录它们（ids 是全量），只是不报给用户
+  assert.equal(result.ids.length, 8)
+})
+
 test('请求带上 Bearer token 与目录专用 UA', async () => {
   const { fetch, calls } = fetcherOf({ data: [] })
   const discovery = new DumateDiscovery({ fetcher: fetch })
