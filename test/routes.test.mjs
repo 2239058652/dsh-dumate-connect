@@ -9,7 +9,7 @@ import { DumateCatalog } from '../lib/catalog.mjs'
 import { registerDumateRoutes } from '../lib/web.mjs'
 
 /** 捕获注册的路由，返回一个能直接调 handler 的小驱动。 */
-function harness({ whoami, checkInState, checkIn, ledger } = {}) {
+function harness({ whoami, checkInState, checkIn, ledger, refreshModels } = {}) {
   const routes = new Map()
   const ctx = {
     webServer: { register: (def) => { routes.set(def.path, def.handler); return () => {} } },
@@ -20,6 +20,7 @@ function harness({ whoami, checkInState, checkIn, ledger } = {}) {
   const settings = {
     blockedIds: () => blocked,
     setBlocked: async (ids) => { blocked = ids; catalog.setBlocked(ids) },
+    ...(refreshModels === undefined ? {} : { refreshModels }),
   }
   const auth = {
     whoami: whoami ?? (async () => ({ name: '测试账号', id: '2f91d60ea2ff4f9796a0a0a044f63de0', subscribed: true, balance: 30450, total: 30500 })),
@@ -131,6 +132,28 @@ test('模型开关的参数校验', async () => {
   assert.equal((await call('/api/dumate/models', 'GET')).status, 405)
   assert.equal((await call('/api/dumate/models', 'POST', {})).status, 400)
   assert.equal((await call('/api/dumate/models', 'POST', { modelId: 'nope' })).status, 404)
+})
+
+test('刷新模型路由只广播，不访问上游', async () => {
+  // 清单固定为一个入口，没有"目录"可拉；这条路由的语义退化成"让选择器重读一次"。
+  const calls = []
+  const { call } = harness({ refreshModels: async () => { calls.push(1) } })
+  const { status, json } = await call('/api/dumate/refresh-models', 'POST')
+  assert.equal(status, 200)
+  assert.equal(json.ok, true)
+  assert.equal(json.total, 1)
+  assert.equal(json.enabledCount, 1)
+  assert.equal(calls.length, 1)
+  // 不再返回目录发现字段：那套机制已经删掉了
+  assert.equal('discovered' in json, false)
+})
+
+test('刷新模型路由在没有该能力时如实报 503', async () => {
+  const { call } = harness()
+  const { status, json } = await call('/api/dumate/refresh-models', 'POST')
+  assert.equal(status, 503)
+  assert.equal(json.ok, false)
+  assert.equal((await call('/api/dumate/refresh-models', 'GET')).status, 405)
 })
 
 test('签到路由把结果原样带出来', async () => {

@@ -235,7 +235,7 @@ export function DumateComposerBadge({ locked, directoryFor, sessionId }: DumateC
                 </>
               )}
 
-            <p className={CSS.panelFoot}>直连官方网关 · 消耗搭子积分 · 不走智能路由</p>
+            <p className={CSS.panelFoot}>直连官方网关 · 消耗搭子积分 · 走官方 Auto 路由</p>
           </div>
         )
         : null}

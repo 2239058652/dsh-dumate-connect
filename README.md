@@ -75,9 +75,9 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 界面的「标准 / Turbo / Ultra」是客户端私有代理才能完整使用的档位，公开接口目前只有默认档可用，「标准/Turbo/Ultra ↔ L0/L1/L2」的映射也未证实（客户端代码里没找到 `choose_mode` → `Lx`）。
 
-### 网关目录只作参考，不进选择器
+### 不做运行时目录发现
 
-`GET https://dumate-svc.baidu.com/gateway/apis/v1/models` 确实存在，返回带元数据的目录：
+网关确实有 `GET https://dumate-svc.baidu.com/gateway/apis/v1/models`，返回带元数据的目录：
 
 ```jsonc
 { "data": [ { "id": "deepseek-v41-flash",
@@ -86,11 +86,9 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
               "thinking": {"mode": "never"} } ] }
 ```
 
-`lib/discovery.mjs` 仍在，但 **`index.mjs` 不再实例化它**：目录里的具体 id 正是会限流的那些，铺进选择器只会让人选到跑不通的东西。相应地 `catalog.setDiscovered()` / `setExtra()` 都退化成不影响 `all()` 的兼容层 —— 这也是为什么老 profile 里残留的 `extraModels` 不会把模型加回来。
+但**不用它拼选择器**：目录里的具体 id 正是会命中用户级限流的那些。早期版本做过目录发现，还踩过两次坑（目录返回得少时内置模型全消失、顺手清空用户的禁用清单），相关代码已删除，`test/catalog.test.mjs` 与 README 这一节留作记录。
 
-`test/discovery.test.mjs` 仍覆盖那套过滤/解析逻辑（内部管线 `llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts` 要滤掉），但生产路径不用。
-
-**拉取失败不清空选择器**：清单是常量，上游怎么抖动都不影响可选模型。
+因此清单是常量：上游怎么抖动都不影响可选模型，`catalog.invalidate()` 只用于换 Cookie 后重建身份头。
 
 ### 思考开关
 
@@ -146,7 +144,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ```bash
 # 两组要分开跑：auth.test.mjs 会改 DSH_HOME，同进程会污染别组的路径断言
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 64 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs   # 51 个用例
 node --test --test-isolation=none test/auth.test.mjs   # 7 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
@@ -154,7 +152,7 @@ node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 
 `--test-isolation=none`：沙箱里子进程 spawn 会被拒绝，这条命令不派生 worker。
 
-`scripts/smoke.mjs` 里写死的 `TEST_MODEL = 'deepseek-v41-flash'` **已经过时**：按当前结论这条必然 429。要跑冒烟先把它改成 `model-text`。
+冒烟脚本打的是 `model-text`。不要再往里面写具体模型 id —— 那条路会 429。
 
 ## 许可
 

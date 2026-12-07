@@ -277,7 +277,8 @@ export function DumateCard(): React.JSX.Element {
     }
   }
 
-  const saveCookie = async (): Promise<void> => {    setSaving(true)
+  const saveCookie = async (): Promise<void> => {
+    setSaving(true)
     setError(undefined)
     try {
       await saveCredential(cookieText)
@@ -291,18 +292,12 @@ export function DumateCard(): React.JSX.Element {
     }
   }
 
-  /**
-   * 强制重新拉网关模型目录。
-   *
-   * 与卡片顶部的「↻」不同：那个只是刷状态页的缓存，这个是让宿主真的去
-   * `GET /models` 并把结果提交给目录 —— 之后模型选择器里就是网关当前给的东西。
-   */
+  /** 让宿主模型选择器重读一次清单。清单固定，这一步不访问上游。 */
   const runRefreshModels = async (): Promise<void> => {
     setRefreshing(true)
     setError(undefined)
     try {
       await refreshModels()
-      // 目录变了，重新读一次状态（新模型与启用数都会变）
       await load(undefined, true)
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -317,7 +312,7 @@ export function DumateCard(): React.JSX.Element {
         <div>
           <div className={CSS.title}>百度搭子 DuMate</div>
           <div className={CSS.sub}>
-            官方路由（model-text = 客户端 Auto，含标准·Turbo·Ultra）· 计费按搭子积分
+            官方路由（model-text = 客户端 Auto）· 计费按搭子积分
           </div>
         </div>
         <div className={CSS.headActions}>

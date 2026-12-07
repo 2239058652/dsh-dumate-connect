@@ -17,7 +17,7 @@ const label = (what) => `dumate: ${what}`
   const dir = await mkdtemp(join(tmpdir(), 'ms-dumate-'))
   const file = join(dir, 'models.json')
   const store = new DumateModelStore(file)
-  assert.deepEqual(await store.load(), [], label('文件缺失应为全部启用'))
+  assert.deepEqual(store.loadSync(), [], label('文件缺失应为全部启用'))
   assert.deepEqual(store.blocked(), [], label('blocked 同步可读'))
   await rm(dir, { recursive: true, force: true })
 }
@@ -76,7 +76,6 @@ const label = (what) => `dumate: ${what}`
   await writeFile(file, JSON.stringify({ version: 1, disabledModels: ['keep1', 'keep2'] }), 'utf8')
   const store = new DumateModelStore(file)
   store.loadSync()
-  assert.equal(store.hasFile(), true, label('loadSync 之后 hasFile 为 true'))
   assert.deepEqual([...store.blocked()], ['keep1', 'keep2'], label('loadSync 读到已有条目'))
   await store.save([...store.blocked(), 'added'])
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).disabledModels, ['keep1', 'keep2', 'added'], label('早写不丢已有条目'))
@@ -90,7 +89,6 @@ const label = (what) => `dumate: ${what}`
   const store = new DumateModelStore(file)
   await store.save(['stable'])
   const original = [...store.blocked()]
-  const originalFound = store.hasFile()
 
   // Windows 不允许在文件仍存在时将临时文件 rename 覆盖目标；让 fallback 目标变成目录，
   // 以可预测的本地 I/O 错误覆盖 tmp 写入和目标写入两条持久化路径。
@@ -99,7 +97,6 @@ const label = (what) => `dumate: ${what}`
   await mkdir(file)
   await assert.rejects(store.save(['must-not-commit']))
   assert.deepEqual(store.blocked(), original, label('写盘失败时保留原缓存'))
-  assert.equal(store.hasFile(), originalFound, label('写盘失败时保留迁移标记'))
   await rm(dir, { recursive: true, force: true })
 }
 

@@ -1,7 +1,7 @@
 /**
  * dsh-dumate-connect 插件入口。
  *
- * 建 auth 单例、模型目录、注册 pi-ai adapter、挂同源路由供设置卡片和输入框徽标读写。
+ * 建 auth 单例、模型清单、注册 pi-ai adapter、挂同源路由供设置卡片和输入框徽标读写。
  * 没有 shim：DuMate 网关是原生 OpenAI 协议，token 走 `resolveApiKey` 逐请求解析。
  *
  * @module dsh-dumate-connect
@@ -23,22 +23,19 @@ export const name = 'llm-dumate'
 export const inject = ['llm']
 
 /**
- * 插件只公开官方路由模型。disabledModels 仅作为旧版本迁移来源保留。
+ * 插件只公开官方路由模型。
+ *
+ * `disabledModels` 只剩兼容作用：老 profile 里还留着这个字段，删掉 schema 会让
+ * 那份配置解析失败。现在它的内容没人读 —— 清单只剩 `model-text` 一项，而旧配置里
+ * 记的都是已经被移除的具体模型 id，搬过来也一个都匹配不上。
  */
 export const Config = Schema.object({
   disabledModels: Schema.array(Schema.string())
-    .description('Deprecated: moved to .dumate-models.json (read once for migration)')
+    .description('Deprecated: 已不再读取；禁用清单在 .dumate-models.json')
     .volatile(),
 })
 
-/** 一个配置字段：要么是裸值，要么是 loader 提交写入的引用。 */
-function readField(value) {
-  if (value === undefined) return undefined
-  const ref = value
-  return typeof ref?.get === 'function' ? ref.get() : value
-}
-
-export function apply(ctx, config = {}) {
+export function apply(ctx) {
   const auth = new DumateAuth({ logger: ctx.logger })
   const catalog = new DumateCatalog()
   // 本地用量账本：记首字延迟与 token，供设置卡片和徽标弹窗展示。
@@ -66,35 +63,18 @@ export function apply(ctx, config = {}) {
   /**
    * 模型禁用清单。
    *
-   * 读**插件自己的文件**（内存副本），不再读 settings —— settings 文档被重置时
+   * 读**插件自己的文件**（内存副本），不读 settings —— settings 文档被重置时
    * 整条 entry 会消失，schema 默认值（空数组 = 全部启用）会把用户的禁用静默抹掉。
+   *
+   * 必须**同步**读、且在注册 adapter 之前读完：否则第一次选择器查询会拿到空清单
+   * （空清单 = 全部启用），禁用看起来像没生效。
    */
   const modelStore = new DumateModelStore(dumateModelsPath())
-  const disabledModels = () => modelStore.blocked()
-  // 先把清单读进内存、搬一次旧配置，再建目录快照：否则第一次选择器查询会把
-  // 全部模型发出去（空清单 = 全部启用），禁用看起来像没生效。
   modelStore.loadSync()
-  // 老版本把清单存在 profile 的 `disabledModels` 里。搬一次，否则升级后
-  // 用户会看到所有模型又回来了。只在文件还不存在时搬：文件存在但清单为空，
-  // 说明用户后来把模型全启用了，再搬旧的会把他的选择改回去。
-  if (!modelStore.hasFile()) {
-    const legacy = readField(config?.disabledModels)
-    if (Array.isArray(legacy) && legacy.length > 0) {
-      void modelStore
-        .save(legacy)
-        .then(() => {
-          catalog.setBlocked(modelStore.blocked())
-          ctx.logger.info(
-            `dsh-dumate-connect: migrated ${legacy.length} disabled model(s) from settings to ${dumateModelsPath()}`,
-          )
-        })
-        .catch((error) => ctx.logger.warn('dsh-dumate-connect: 迁移模型禁用清单失败', error))
-    }
-  }
-  catalog.setBlocked(disabledModels())
+  catalog.setBlocked(modelStore.blocked())
 
   /**
-   * 目录变了之后必须做的一件事。
+   * 广播模型清单已变化，让宿主模型选择器重读一次。
    *
    * adapter 的 `getModels` 每次调用都读 catalog，所以没有内部快照要重建；
    * 但前端模型选择器监听 `llm/models-updated(provider)`，收到才重新拉
@@ -102,15 +82,6 @@ export function apply(ctx, config = {}) {
    */
   const announceModels = () => {
     ctx.events.emit('llm/models-updated', PROVIDER_ID)
-  }
-
-  /**
-   * 当前账号适配的是 DuMate 官方路由入口，不需要、也不应该扫描具体模型目录。
-   * 保留 UI 兼容入口，但刷新只广播这一个固定路由，绝不打上游 /models。
-   */
-  const refreshModels = async () => {
-    announceModels()
-    return { at: Date.now(), ids: catalog.current().map((model) => model.id), unknown: [] }
   }
 
   const settings = {
@@ -121,17 +92,16 @@ export function apply(ctx, config = {}) {
       catalog.setBlocked(modelStore.blocked())
       announceModels()
     },
-    /** 卡片上的「刷新模型列表」：强制重新拉网关目录（绕过 TTL）。 */
-    refreshModels,
-    discoveryState: () => ({
-      loaded: true,
-      count: catalog.all().length,
-      at: null,
-      mode: 'official-account-routing',
-    }),
+    /**
+     * 卡片上的「刷新模型列表」：只广播，不访问上游。
+     *
+     * 清单是固定的（只有 `model-text`），没有"目录"可刷。保留这个入口是因为
+     * 卡上按钮和路由都在，删掉要连带改前端；它的实际作用就是让选择器重读一次。
+     */
+    refreshModels: async () => {
+      announceModels()
+    },
   }
-
-  // 此版本不接受模型 ID 配置；历史禁用开关仍可由独立文件管理。
 
   const { adapter } = createDumateAdapter({
     auth,

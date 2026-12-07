@@ -60,13 +60,6 @@ export interface DumateStatus {
   models: DumateModelView[]
   enabledCount: number
   totalModelCount: number
-  /**
-   * 网关 `/models` 里存在、但内置清单没登记的 id。
-   *
-   * 目录发现成功后这些 id 已经进目录了（`discovery` 会把结果提交给 catalog），
-   * 所以这个字段现在只用来标注"这几个是运行时才发现的"，方便核对。
-   */
-  discovered?: string[]
   checkIn?: DumateCheckIn
   error?: string
 }
@@ -105,14 +98,10 @@ export async function saveCredential(cookie: string): Promise<{ account: { name:
   return postJson(CREDENTIAL_PATH, { cookie })
 }
 
-/** 强制重新拉网关模型目录（绕过服务端 TTL）。 */
+/** 让宿主模型选择器重读一次清单（不访问上游）。 */
 export interface RefreshModelsResult {
   total: number
   enabledCount: number
-  /** 目录里新发现、不在内置清单里的 id。 */
-  discovered: string[]
-  /** 目录拉取时刻（epoch ms）。 */
-  at: number
 }
 
 export async function refreshModels(): Promise<RefreshModelsResult> {
@@ -120,8 +109,6 @@ export async function refreshModels(): Promise<RefreshModelsResult> {
   return {
     total: Number(value.total ?? 0),
     enabledCount: Number(value.enabledCount ?? 0),
-    discovered: Array.isArray(value.discovered) ? value.discovered : [],
-    at: Number(value.at ?? Date.now()),
   }
 }
 

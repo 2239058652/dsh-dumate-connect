@@ -3,7 +3,7 @@
  * 冒烟测试：走插件自己的 adapter 栈（PiAiAdapter + pi-ai → DuMate 网关），
  * 验证「列模型 / 解析模型 / 流式 / 工具调用」四件事。
  *
- * 默认只打 deepseek-v41-flash 一个模型，成本一两分。
+ * 默认只打官方路由 `model-text` 一个模型，成本一两分。
  *
  *   node scripts/smoke.mjs "C:\path\console.bce.baidu.com.har"
  *
@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const TEST_MODEL = 'deepseek-v41-flash'
+const TEST_MODEL = 'model-text'
 
 function pickCookieFromHar(path) {
   const har = JSON.parse(readFileSync(path, 'utf8'))
