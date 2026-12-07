@@ -50,6 +50,18 @@ export interface DumatePack {
   autoRenew?: string
 }
 
+/** 上游真实模型（响应头 X-Dumate-Gw-Realmodel）：智能路由背后到底是谁。 */
+export interface DumateRealModel {
+  id: string
+  /** 上游给的展示名；qwen 类可能为空串。 */
+  name: string
+  /** 本次请求用的入口 id（model-text 等）。 */
+  requested: string
+  at: number
+  remainingRequests?: number
+  remainingTokens?: number
+}
+
 export interface DumateStatus {
   signedIn: boolean
   account?: { name: string; id: string }
@@ -60,6 +72,8 @@ export interface DumateStatus {
   models: DumateModelView[]
   enabledCount: number
   totalModelCount: number
+  /** 最近一次请求的上游真实模型（响应头里读到的），没有请求过就没有这个字段。 */
+  realModel?: DumateRealModel
   checkIn?: DumateCheckIn
   error?: string
 }

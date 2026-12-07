@@ -12,6 +12,7 @@ import { DumateAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
 import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
 import { DumateUsageLedger } from './lib/usage.mjs'
+import { RealModelTracker } from './lib/real-model.mjs'
 import { createDumateAdapter } from './lib/adapter.mjs'
 import { registerDumateRoutes } from './lib/web.mjs'
 import { MODELS, PROVIDER_ID } from './lib/models.mjs'
@@ -42,6 +43,8 @@ export function apply(ctx) {
   // 卸载前把节流中未写盘的那批刷掉，否则最后几次请求会丢。
   const ledger = new DumateUsageLedger({ logger: ctx.logger })
   ctx.effect(() => () => ledger.flush())
+  // 上游真实模型探针：智能路由的入口名不代表实际模型，响应头里才有（见 lib/real-model.mjs）。
+  const realModel = new RealModelTracker()
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
   const claimDailyBonus = () => {
@@ -95,7 +98,7 @@ export function apply(ctx) {
     /**
      * 卡片上的「刷新模型列表」：只广播，不访问上游。
      *
-     * 清单是固定的（只有 `model-text`），没有"目录"可刷。保留这个入口是因为
+     * 清单是固定的（三个路由入口），没有"目录"可刷。保留这个入口是因为
      * 卡上按钮和路由都在，删掉要连带改前端；它的实际作用就是让选择器重读一次。
      */
     refreshModels: async () => {
@@ -107,6 +110,7 @@ export function apply(ctx) {
     auth,
     catalog,
     ledger,
+    realModel,
     // 不传这个，pi-ai 遇到图片会在出网前直接抛
     resolveAttachments: () => ctx.get('attachments'),
   })
@@ -128,7 +132,7 @@ export function apply(ctx) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
-    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger })
+    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger, realModel })
   })
 
   ctx.logger.info(

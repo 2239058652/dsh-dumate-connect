@@ -6,10 +6,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { DumateCatalog } from '../lib/catalog.mjs'
+import { RealModelTracker } from '../lib/real-model.mjs'
 import { registerDumateRoutes } from '../lib/web.mjs'
 
 /** 捕获注册的路由，返回一个能直接调 handler 的小驱动。 */
-function harness({ whoami, checkInState, checkIn, ledger, refreshModels } = {}) {
+function harness({ whoami, checkInState, checkIn, ledger, refreshModels, realModel } = {}) {
   const routes = new Map()
   const ctx = {
     webServer: { register: (def) => { routes.set(def.path, def.handler); return () => {} } },
@@ -28,7 +29,7 @@ function harness({ whoami, checkInState, checkIn, ledger, refreshModels } = {}) 
     checkIn: checkIn ?? (async () => ({ claimedToday: true, justClaimed: false, gained: 0, days: 1, points: 500 })),
     token: async () => 'test-token',
   }
-  registerDumateRoutes(ctx, { auth, catalog, settings, ledger })
+  registerDumateRoutes(ctx, { auth, catalog, settings, ledger, realModel })
   const call = async (path, method = 'GET', body, url = path) => {
     const req = Object.assign(
       Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),
@@ -77,7 +78,7 @@ test('status 返回账号、积分、签到与模型清单（id 已打码）', a
   assert.equal(json.signedIn, true)
   assert.equal(json.account.name, '测试账号')
   assert.equal(json.account.id, '2f91…3de0')
-  assert.deepEqual(json.models.map((model) => model.id), ['model-text'])
+  assert.deepEqual(json.models.map((model) => model.id), ['model-text', 'dm-auto-model/text.L1', 'dm-auto-model/text.L2'])
   assert.equal(json.checkIn.claimedToday, true)
   assert.equal(json.subscribed, true)
   // whoami 没给 packs 时，status 里就不该出现这个字段（卡片据此隐藏明细区）
@@ -112,19 +113,19 @@ test('未登录时 status 仍返回模型清单并带上错误信息', async () 
   assert.equal(status, 200)
   assert.equal(json.signedIn, false)
   assert.match(json.error, /登录/)
-  assert.deepEqual(json.models.map((model) => model.id), ['model-text'])
+  assert.deepEqual(json.models.map((model) => model.id), ['model-text', 'dm-auto-model/text.L1', 'dm-auto-model/text.L2'])
 })
 
-test('模型开关只作用于官方路由入口', async () => {
+test('模型开关作用于单个路由入口，其余不受影响', async () => {
   const { call, catalog } = harness()
   const off = await call('/api/dumate/models', 'POST', { modelId: 'model-text', disabled: true })
   assert.equal(off.status, 200)
-  assert.equal(off.json.enabledCount, 0)
-  assert.equal(catalog.current().length, 0)
+  assert.equal(off.json.enabledCount, 2)
+  assert.deepEqual(catalog.current().map((model) => model.id), ['dm-auto-model/text.L1', 'dm-auto-model/text.L2'])
 
   const on = await call('/api/dumate/models', 'POST', { modelId: 'model-text', disabled: false })
   assert.equal(on.status, 200)
-  assert.equal(catalog.current().length, 1)
+  assert.equal(catalog.current().length, 3)
 })
 
 test('模型开关的参数校验', async () => {
@@ -135,14 +136,14 @@ test('模型开关的参数校验', async () => {
 })
 
 test('刷新模型路由只广播，不访问上游', async () => {
-  // 清单固定为一个入口，没有"目录"可拉；这条路由的语义退化成"让选择器重读一次"。
+  // 清单固定为三个入口，没有"目录"可拉；这条路由的语义退化成"让选择器重读一次"。
   const calls = []
   const { call } = harness({ refreshModels: async () => { calls.push(1) } })
   const { status, json } = await call('/api/dumate/refresh-models', 'POST')
   assert.equal(status, 200)
   assert.equal(json.ok, true)
-  assert.equal(json.total, 1)
-  assert.equal(json.enabledCount, 1)
+  assert.equal(json.total, 3)
+  assert.equal(json.enabledCount, 3)
   assert.equal(calls.length, 1)
   // 不再返回目录发现字段：那套机制已经删掉了
   assert.equal('discovered' in json, false)
@@ -154,6 +155,28 @@ test('刷新模型路由在没有该能力时如实报 503', async () => {
   assert.equal(status, 503)
   assert.equal(json.ok, false)
   assert.equal((await call('/api/dumate/refresh-models', 'GET')).status, 405)
+})
+
+test('status 带上上游真实模型（响应头读到的）', async () => {
+  const realModel = new RealModelTracker()
+  realModel.observe({
+    'x-dumate-gw-realmodel': 'deepseek-v4.1-flash-low-latency-1017',
+    'x-dumate-gw-realmodel-displayname': 'DeepSeek-V4.1 Flash',
+    'x-ratelimit-remaining-tokens': '501877092',
+  }, 'model-text')
+  const { call } = harness({ realModel })
+  const { status, json } = await call('/api/dumate/status')
+  assert.equal(status, 200)
+  assert.equal(json.realModel.id, 'deepseek-v4.1-flash-low-latency-1017')
+  assert.equal(json.realModel.name, 'DeepSeek-V4.1 Flash')
+  assert.equal(json.realModel.requested, 'model-text')
+  assert.equal(json.realModel.remainingTokens, 501877092)
+})
+
+test('没有观测时 status 不带 realModel 字段', async () => {
+  const { call } = harness({ realModel: new RealModelTracker() })
+  const { json } = await call('/api/dumate/status')
+  assert.equal('realModel' in json, false)
 })
 
 test('签到路由把结果原样带出来', async () => {

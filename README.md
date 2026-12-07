@@ -2,11 +2,27 @@
 
 把**百度搭子 DuMate** 接入 DeepSeek Harness：Cookie 登录、本地积分/用量状态、每日签到。
 
-模型入口只有一个：`model-text`（官方 Auto / 智能路由），`context 1,000,000 / output 384,000`，输入 text+image，无思考参数。已实测可用。
+模型入口三个，都是**路由入口**而非具体模型：
 
-**为什么不给多个选项**（`dm-auto-model/text.L0` 与它规格完全相同、L1/L2 稳定 400、具体模型 id 会触发用户级限流）：见下面「模型」一节。
+| id | 上下文 | 输出 | 实测真实模型（响应头） |
+|---|---|---|---|
+| `model-text` | 1,000,000 | 384,000 | `deepseek-v4.1-flash-low-latency-1017`（DeepSeek-V4.1 Flash） |
+| `dm-auto-model/text.L1` | 1,048,576 | 1,048,576 | `kimi-k3.1-pro`（Kimi-K3.1 Pro） |
+| `dm-auto-model/text.L2` | 983,000 | 128,000 | `qwen4-max`（Qwen4-Max） |
 
-**实测记录（2026-12-07，账号 DC19980226）**：官方客户端的 `baseURL` 是 `http://127.0.0.1:{{desk-main-port}}/api/qianfanproxy/v1`，即经本机受管 backend 代理，且受随机 `X-Dumate-Inapp-Key` 保护、端口动态分配。本插件没有（也不应）读取该 key 或硬编码端口，而是直接向云端网关 `POST /gateway/apis/v1/chat/completions` 提交 `model-text`。用真实账号发最小请求返回 **HTTP 200**、正文 `ok`、响应回显 `model: "model-text"`，说明云端网关接受该入口。注意这仍不等于与客户端逐字节同链路（代理层可能附加账号态/风控），限流规则是否完全一致未进一步验证。
+**入口名 ≠ 真实模型**：请求发的是上面这些 id，网关按路由与负载在内部挑模型，客户端无法从请求侧指定。真实模型只在上游**响应头** `X-Dumate-Gw-Realmodel` 里（body 的 `model` 只是回显入口名），插件读它并展示。完整机制见 [`docs/REAL-MODEL.md`](docs/REAL-MODEL.md)。
+
+**L1/L2 之前为什么 400**：请求缺客户端同款路由元数据。补上后 200：
+
+```json
+"extra_parameters": {"request_source":"qianfan-desk","user_domain_id":"<账号 id>"}
+```
+
+它是**请求体字段**，不是请求头 —— 早先这里误写成「并加请求头 `X-Dumate-Request-Extra-Param`」，那个头在任何实现里都不存在。
+
+**第二个坑：工具 schema 里的 `$ref`**。千帆 v2 不接受 JSON Schema 的 `$ref`，而 DSH 的工具大量用 `#/$defs/...`。逐项探测：`$schema` / `default` / `pattern` / `anyOf` / `oneOf` / `additionalProperties` 都正常，**只有 `$ref` 触发 400 `malformed_json`**。修法是发请求前把本地 `$ref` 内联展开（`lib/schema.mjs`），递归引用退化成 `{type:'object'}`。
+
+**实测记录（2026-12-07，账号 DC19980226）**：官方客户端的 `baseURL` 是 `http://127.0.0.1:{{desk-main-port}}/api/qianfanproxy/v1`，即经本机受管 backend 代理，且受随机 `X-Dumate-Inapp-Key` 保护、端口动态分配。本插件没有（也不应）读取该 key 或硬编码端口，而是直接向云端网关 `POST /gateway/apis/v1/chat/completions`。注意这仍不等于与客户端逐字节同链路（代理层可能附加账号态/风控），限流规则是否完全一致未进一步验证。
 
 ## 为什么不用现成的 `dsh-llm-dumate`
 
@@ -50,10 +66,11 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 - **输入框右侧「搭子」徽标**：只在当前模型走 `dumate` 路由时出现，点开看账号、积分、签到、当前模型的上下文与能力。
 - **积分明细**：卡片上只显示「剩余 X / 总额」和一个「明细 N」按钮，点开是弹窗里的完整分池表（21 个包起步），不用把整页拉长。
 - **用量**：卡片右上角「用量」按钮，弹窗里给今日概览、token 构成条（缓存/新输入/输出）、最近请求的首字延迟柱状、7 天用量、按模型汇总、最近请求明细。徽标弹窗里只放一行摘要（上一次首字 / 今日次数 / 缓存命中），点「明细 ›」打开同一个弹窗。
+- **最近一次实际模型**：卡片「模型」区块上方，显示上游响应头里的真实模型 + 请求入口 + 剩余 token 额度。
 
 ## 用量账本
 
-`lib/usage.mjs` 在 adapter 返回给宿主的流上埋点，记每次请求的模型、首字延迟、总耗时、token 与缓存命中，只在本地：**不联网、不上传、不估算积分**（上游按积分计费，没有可读的每 token 单价）。
+`lib/usage.mjs` 在 adapter 返回给宿主的流上埋点，记每次请求的模型、上游真实模型、首字延迟、总耗时、token 与缓存命中，只在本地：**不联网、不上传、不估算积分**（上游按积分计费，没有可读的每 token 单价）。
 
 落盘在 `~/.dsh/.dumate-usage.json`（0600），保留 7 天 / 最多 400 条，写盘节流 2 秒、插件卸载时补刷。
 
@@ -65,36 +82,25 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 模型
 
-**清单是固定的，只有一个入口：`model-text`** —— 官方 Auto / 智能路由，`context 1,000,000 / output 384,000`，输入 text+image，无思考参数。
+**清单固定为三个路由入口**（`model-text` / `dm-auto-model/text.L1` / `text.L2`），规格见开头那张表。
 
-不给多个选项的理由：
+不给更多选项的理由：
 
-- `dm-auto-model/text.L0` 与 `model-text` 规格完全相同（1M/384K、text+image、thinking never），很可能是同一个默认档，留两个等于一个入口两个名字；
-- `text.L1` / `text.L2` 关闭思考参数后仍稳定 400：L1 被路由到 `qianfan.baidubce.com/v2` 返回 `malformed_json`，L2 到 `tp.sdns.../compatible-mode` 返回 `invalid_parameter_error`。同形态请求在 L0 正常，说明是网关侧对这些上游的协议转换问题，插件无法修复；
-- 具体模型 id（`deepseek-v41-flash` 等）会命中 `user_rate_limit_exceeded`，不在个人订阅配额内。
+- 具体模型 id（`deepseek-v41-flash`、`glm-53` 等）会命中 `user_rate_limit_exceeded`，不在个人订阅配额内；
+- `dm-auto-model/text.L0` 与 `model-text` 实测同路（都落到 DeepSeek-V4.1 Flash），不重复暴露；
+- `dm-auto-model/mm.*` 是多模态路由档位，未接入。
 
-界面的「标准 / Turbo / Ultra」是客户端私有代理才能完整使用的档位，公开接口目前只有默认档可用，「标准/Turbo/Ultra ↔ L0/L1/L2」的映射也未证实（客户端代码里没找到 `choose_mode` → `Lx`）。
+思考开关一律不提供：三个入口带 `thinking` / `reasoning_effort` 时上游 400，不带则正常，所以都按「不显式思考」发。
 
 ### 不做运行时目录发现
 
-网关确实有 `GET https://dumate-svc.baidu.com/gateway/apis/v1/models`，返回带元数据的目录：
-
-```jsonc
-{ "data": [ { "id": "deepseek-v41-flash",
-              "limit": {"input": 1000000, "output": 384000},
-              "modalities": {"input": ["text"], "output": ["text"]},
-              "thinking": {"mode": "never"} } ] }
-```
-
-但**不用它拼选择器**：目录里的具体 id 正是会命中用户级限流的那些。早期版本做过目录发现，还踩过两次坑（目录返回得少时内置模型全消失、顺手清空用户的禁用清单），相关代码已删除，`test/catalog.test.mjs` 与 README 这一节留作记录。
+网关确实有 `GET https://dumate-svc.baidu.com/gateway/apis/v1/models`，返回带元数据的目录。但**不用它拼选择器**：目录里的具体 id 正是会命中用户级限流的那些。早期版本做过目录发现，还踩过两次坑（目录返回得少时内置模型全消失、顺手清空用户的禁用清单），相关代码已删除。
 
 因此清单是常量：上游怎么抖动都不影响可选模型，`catalog.invalidate()` 只用于换 Cookie 后重建身份头。
 
-### 思考开关
+### 工具 schema 的 `$ref` 内联
 
-不提供。`model-text` 背后是服务端路由，`thinking.mode = never`；附加 `reasoning_effort` 可能被映射到更高档位（Turbo/Ultra）而承担不同配额，暂不启用。
-
-历史结论（只对已撤掉的具体模型成立，保留以免重蹈）：只有 `deepseek-v41-flash` 能真正关思考（发 `thinking:{type:'disabled'}` 后推理 0 字符）；`glm-53` 关不掉（564 字符）、`kimi-k3` 直接 400、`kimi-k31` 完整请求被判 `malformed_json`。教训：**验证要按插件实际发出的请求验，不能只验最少字段** —— 少一个 `tools` 或 `stream_options` 就可能换一条上游分支。
+`lib/schema.mjs` 在发请求前把 tools 里的本地 `$ref` 展开。只对需要它的上游有意义（L1/L2 走千帆 v2），但对 `model-text` 也无害 —— 语义等价，只是把引用变成内联。递归引用退化成 `{type:'object'}`，宁可模型看到宽泛的 object，也不要整条请求 400。
 
 ## 请求身份头
 
@@ -136,7 +142,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 已知限制
 
 - **费用恒为 0，但 token 用量是真的**：套餐按积分计费，没有可读的每 token 单价，所以模型描述里 `cost` 记 0；用量能正常回传（网关卡要 `stream_options.include_usage`，pi-ai 默认就带）。
-- **只有一个模型选项**：清单固定为 `model-text`，选择器里没有别的可选。具体模型 id 会命中用户级限流，见「模型」一节。
+- **只有三个路由入口**：`model-text` / `text.L1` / `text.L2`，选不到具体模型 id（那条路会命中用户级限流），也选不到 Auto 背后的真实模型 —— 真实模型由网关挑，只能从响应头事后看到，见「模型」一节与 [`docs/REAL-MODEL.md`](docs/REAL-MODEL.md)。
 - **上游按用户突发限流**：短窗口连发就回 `429 user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复。这不是账号被封，日额度按订阅等级计、很充裕。插件把 429 直接抛给你、**不自动重试**（宿主默认会对 `RATE_LIMIT` 重试 5 次，只会把窗口拖长）。
 - **设置卡片的 provider 命名空间**：`settingsNs: 'dumate'`，与 lingxi 的写法一致。
 
@@ -144,7 +150,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ```bash
 # 两组要分开跑：auth.test.mjs 会改 DSH_HOME，同进程会污染别组的路径断言
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs   # 51 个用例
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/real-model.test.mjs test/schema.test.mjs   # 66 个用例
 node --test --test-isolation=none test/auth.test.mjs   # 7 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态

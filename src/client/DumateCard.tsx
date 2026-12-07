@@ -312,7 +312,7 @@ export function DumateCard(): React.JSX.Element {
         <div>
           <div className={CSS.title}>百度搭子 DuMate</div>
           <div className={CSS.sub}>
-            官方路由（model-text = 客户端 Auto）· 计费按搭子积分
+            官方路由（Auto / L1 / L2）· 实际模型见下方 · 计费按搭子积分
           </div>
         </div>
         <div className={CSS.headActions}>
@@ -425,12 +425,28 @@ export function DumateCard(): React.JSX.Element {
             className={CSS.checkinButton}
             disabled={refreshing || !signedIn}
             onClick={() => void runRefreshModels()}
-            title="模型列表固定为当前桌面客户端的官方路由入口；此按钮重新加载 DSH 模型选择器"
+            title="模型列表固定为三个官方路由入口；此按钮让宿主模型选择器重读一次"
           >
             {refreshing ? '刷新中…' : '刷新模型列表'}
           </button>
-          <span className={CSS.hint}>与客户端一致：只暴露官方路由；具体模型 id 会触发用户级限流，故不提供。</span>
+          <span className={CSS.hint}>
+            入口名 ≠ 实际模型：网关按路由在内部挑模型，结果在响应头里，见下方「最近一次实际模型」。
+          </span>
         </div>
+
+        {status?.realModel === undefined
+          ? null
+          : (
+            <p className={CSS.hint}>
+              {'最近一次实际模型：'}
+              <strong>{status.realModel.name !== '' ? status.realModel.name : status.realModel.id}</strong>
+              {status.realModel.name !== '' ? `（${status.realModel.id}）` : ''}
+              {` ← 请求入口 ${status.realModel.requested}`}
+              {status.realModel.remainingTokens === undefined
+                ? ''
+                : ` · 剩余额度 ${(status.realModel.remainingTokens / 1_000_000).toFixed(1)}M tokens`}
+            </p>
+          )}
 
         <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>
           <div
