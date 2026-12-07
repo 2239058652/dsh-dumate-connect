@@ -83,7 +83,27 @@ const label = (what) => `dumate: ${what}`
   await rm(dir, { recursive: true, force: true })
 }
 
-// 7. 路径后缀
+// 7. 写入失败时内存不得提交半成品。
+{
+  const dir = await mkdtemp(join(tmpdir(), 'ms-dumate-failed-'))
+  const file = join(dir, 'models.json')
+  const store = new DumateModelStore(file)
+  await store.save(['stable'])
+  const original = [...store.blocked()]
+  const originalFound = store.hasFile()
+
+  // Windows 不允许在文件仍存在时将临时文件 rename 覆盖目标；让 fallback 目标变成目录，
+  // 以可预测的本地 I/O 错误覆盖 tmp 写入和目标写入两条持久化路径。
+  await rm(file, { force: true })
+  const { mkdir } = await import('node:fs/promises')
+  await mkdir(file)
+  await assert.rejects(store.save(['must-not-commit']))
+  assert.deepEqual(store.blocked(), original, label('写盘失败时保留原缓存'))
+  assert.equal(store.hasFile(), originalFound, label('写盘失败时保留迁移标记'))
+  await rm(dir, { recursive: true, force: true })
+}
+
+// 8. 路径后缀
 assert.match(dumateModelsPath(), /\.dumate-models\.json$/, label('路径后缀'))
 
 console.log('PASS  dumate model store')

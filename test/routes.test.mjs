@@ -76,7 +76,7 @@ test('status 返回账号、积分、签到与模型清单（id 已打码）', a
   assert.equal(json.signedIn, true)
   assert.equal(json.account.name, '测试账号')
   assert.equal(json.account.id, '2f91…3de0')
-  assert.equal(json.models.length, 15)
+  assert.deepEqual(json.models.map((model) => model.id), ['model-text'])
   assert.equal(json.checkIn.claimedToday, true)
   assert.equal(json.subscribed, true)
   // whoami 没给 packs 时，status 里就不该出现这个字段（卡片据此隐藏明细区）
@@ -111,19 +111,19 @@ test('未登录时 status 仍返回模型清单并带上错误信息', async () 
   assert.equal(status, 200)
   assert.equal(json.signedIn, false)
   assert.match(json.error, /登录/)
-  assert.equal(json.models.length, 15)
+  assert.deepEqual(json.models.map((model) => model.id), ['model-text'])
 })
 
-test('模型开关写入设置并立刻反应到清单', async () => {
+test('模型开关只作用于官方路由入口', async () => {
   const { call, catalog } = harness()
-  const off = await call('/api/dumate/models', 'POST', { modelId: 'glm-53', disabled: true })
+  const off = await call('/api/dumate/models', 'POST', { modelId: 'model-text', disabled: true })
   assert.equal(off.status, 200)
-  assert.equal(off.json.enabledCount, 14)
-  assert.equal(catalog.current().some((model) => model.id === 'glm-53'), false)
+  assert.equal(off.json.enabledCount, 0)
+  assert.equal(catalog.current().length, 0)
 
-  const on = await call('/api/dumate/models', 'POST', { modelId: 'glm-53', disabled: false })
+  const on = await call('/api/dumate/models', 'POST', { modelId: 'model-text', disabled: false })
   assert.equal(on.status, 200)
-  assert.equal(catalog.current().length, 15)
+  assert.equal(catalog.current().length, 1)
 })
 
 test('模型开关的参数校验', async () => {

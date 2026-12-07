@@ -1,7 +1,7 @@
 {
   "name": "dsh-dumate-connect",
   "displayName": "DSH DuMate Connect",
-  "description": "把百度搭子 DuMate 的模型接进 DeepSeek Harness：Cookie 登录、直连官方网关、模型可开关（不走 model-text 智能路由）。",
+  "description": "把百度搭子 DuMate 接入 DeepSeek Harness：Cookie 登录，使用与客户端配置一致的 model-text 官方路由入口。",
   "version": "0.2.0",
   "author": "2239058652",
   "keywords": [
@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.client.json",
-    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs"
+    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs && node --test --test-isolation=none test/auth.test.mjs"
   },
   "dsh": {
     "bundle": {

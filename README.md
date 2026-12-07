@@ -1,8 +1,12 @@
 # dsh-dumate-connect
 
-把**百度搭子 DuMate** 的模型接进 DeepSeek Harness：Cookie 登录、直连官方网关、逐个模型开关、每日签到。
+把**百度搭子 DuMate** 接入 DeepSeek Harness：Cookie 登录、本地积分/用量状态、每日签到。
 
-不走 `model-text` 智能路由 —— 请求里直接写真实模型 id，响应也会回显这个 id，能据此确认没被路由。
+模型入口只有一个：`model-text`（官方 Auto / 智能路由），`context 1,000,000 / output 384,000`，输入 text+image，无思考参数。已实测可用。
+
+**为什么不给多个选项**（`dm-auto-model/text.L0` 与它规格完全相同、L1/L2 稳定 400、具体模型 id 会触发用户级限流）：见下面「模型」一节。
+
+**实测记录（2026-12-07，账号 DC19980226）**：官方客户端的 `baseURL` 是 `http://127.0.0.1:{{desk-main-port}}/api/qianfanproxy/v1`，即经本机受管 backend 代理，且受随机 `X-Dumate-Inapp-Key` 保护、端口动态分配。本插件没有（也不应）读取该 key 或硬编码端口，而是直接向云端网关 `POST /gateway/apis/v1/chat/completions` 提交 `model-text`。用真实账号发最小请求返回 **HTTP 200**、正文 `ok`、响应回显 `model: "model-text"`，说明云端网关接受该入口。注意这仍不等于与客户端逐字节同链路（代理层可能附加账号态/风控），限流规则是否完全一致未进一步验证。
 
 ## 为什么不用现成的 `dsh-llm-dumate`
 
@@ -35,6 +39,8 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 登录态写在 `~/.dsh/.dumate-auth.json`（0600）。**过期后不用回终端**：设置页卡片里点「更换 Cookie」粘贴即可，会先验证再落盘。
 
+数据目录认 `DSH_HOME`（缺省 `~/.dsh`），与 `device.mjs` / `model-store.mjs` / `usage.mjs` 一致；`DUMATE_AUTH_FILE` 可单独覆盖登录态路径。
+
 控制台接口先打 `console.bce.baidu.com`，网络层失败（DNS/超时/连不上）时自动换 `www.dumate.cn` 再试一次；登录失效和业务错误不换域名，直接报真实原因。
 
 ## 界面
@@ -59,9 +65,19 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 
 ## 模型
 
-**模型列表是从网关接口实时拉的。**
+**清单是固定的，只有一个入口：`model-text`** —— 官方 Auto / 智能路由，`context 1,000,000 / output 384,000`，输入 text+image，无思考参数。
 
-`GET https://dumate-svc.baidu.com/gateway/apis/v1/models` 返回带完整元数据的目录：
+不给多个选项的理由：
+
+- `dm-auto-model/text.L0` 与 `model-text` 规格完全相同（1M/384K、text+image、thinking never），很可能是同一个默认档，留两个等于一个入口两个名字；
+- `text.L1` / `text.L2` 关闭思考参数后仍稳定 400：L1 被路由到 `qianfan.baidubce.com/v2` 返回 `malformed_json`，L2 到 `tp.sdns.../compatible-mode` 返回 `invalid_parameter_error`。同形态请求在 L0 正常，说明是网关侧对这些上游的协议转换问题，插件无法修复；
+- 具体模型 id（`deepseek-v41-flash` 等）会命中 `user_rate_limit_exceeded`，不在个人订阅配额内。
+
+界面的「标准 / Turbo / Ultra」是客户端私有代理才能完整使用的档位，公开接口目前只有默认档可用，「标准/Turbo/Ultra ↔ L0/L1/L2」的映射也未证实（客户端代码里没找到 `choose_mode` → `Lx`）。
+
+### 网关目录只作参考，不进选择器
+
+`GET https://dumate-svc.baidu.com/gateway/apis/v1/models` 确实存在，返回带元数据的目录：
 
 ```jsonc
 { "data": [ { "id": "deepseek-v41-flash",
@@ -70,55 +86,17 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
               "thinking": {"mode": "never"} } ] }
 ```
 
-`lib/discovery.mjs` 拉它，`lib/catalog.mjs` 收下。触发点有三个：
+`lib/discovery.mjs` 仍在，但 **`index.mjs` 不再实例化它**：目录里的具体 id 正是会限流的那些，铺进选择器只会让人选到跑不通的东西。相应地 `catalog.setDiscovered()` / `setExtra()` 都退化成不影响 `all()` 的兼容层 —— 这也是为什么老 profile 里残留的 `extraModels` 不会把模型加回来。
 
-- 插件启动一次
-- 卡片上的「刷新模型列表」按钮（`POST /api/dumate/refresh-models`）
-- 保存新 Cookie 之后（换账号可能换出一批不同的可用模型）
+`test/discovery.test.mjs` 仍覆盖那套过滤/解析逻辑（内部管线 `llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts` 要滤掉），但生产路径不用。
 
-**不做定时刷新。** `dsh-codearts-connect` 是启动 + 每小时，但它的模型**按账号授予且会变**（账号刚被开通的模型要立刻可见）。DuMate 是个人订阅，运行期不会突然多出或收回模型 —— 内置那份清单从 2026-11-16 到 12-05 两周半没变过。而这个网关按用户突发限流，多问一次就多一分风险，`/models` 是否计入限流又无法验证。手动按钮就在卡片上，真变了点一下即可。
+**拉取失败不清空选择器**：清单是常量，上游怎么抖动都不影响可选模型。
 
-`status` 路由**不触发**目录拉取（打开卡片不等于向上游发请求），只读已有结果。
+### 思考开关
 
-`lib/models.mjs` 那 15 个不再是"目录"，而是三件事：
+不提供。`model-text` 背后是服务端路由，`thinking.mode = never`；附加 `reasoning_effort` 可能被映射到更高档位（Turbo/Ultra）而承担不同配额，暂不启用。
 
-1. **冷启动兜底** —— 第一次发现完成前先有东西可选；
-2. **元数据兜底** —— 目录某行缺 `limit` 时用它补；
-3. **人工判定兜底** —— `reasoning` / `vision` 这类目录不可信的字段以它为准；
-4. **并集成员** —— 见下。
-
-### 目录与内置表是并集，不是替换
-
-三层并集，优先级从高到低：**网关目录 → 内置实测表 → 手动 `extraModels`**。
-
-同名 id 以目录的元数据为准；目录没返回的内置模型**保留**。
-
-这是踩过的坑：最早写的是"目录说什么就是什么"。那有个实际问题 —— 目录只要返回得少（上游抖动、部分接口故障、账号权限受限只下发几条），内置 15 个里没被返回的会全部消失，选择器从 15 个突然塌到 2–3 个。
-
-代价是百度下线的模型仍留在选择器里。但选它会得到上游的明确报错（不是静默跑错模型），而反过来的代价是一次网络抖动就清空目录——两者不对称，选危害小的。
-
-这与 `dsh-codearts-connect` 的 `CodeArtsCatalog` 同一取向（那边从空目录起步、静态表只补参数）。
-
-**过滤规则**（目录有 50+ 条，混着内部件）：
-
-- 内部管线：`llm-mock` / `embedding` / `rerank` / `dumate-image*` / `model-routing` / `ocr` / `asr` / `tts`
-- 路由档位：`model-text` 与 `dm-auto-model/*.L{0,1,2}`（服务端二次路由，不是具体模型）—— 见 `EXCLUDED_IDS`
-- 没有上下文/输出上限、或输入模态不含 `text` 的行
-
-**拉取失败不清空目录**：网络失败、3xx 跳转、空列表都只是保留现有目录。让选择器瞬间变空比"目录里有个已下线的模型"糟得多。失败原因在 status 的 `discoveryState()` 里。
-
-**加模型靠改配置，不靠点按钮**：参考清单（22 个，`lib/reference.mjs`）里有、但内置清单没有的 id，写进 `cordis.patch.yml` 的 `extraModels: [...]` 即可。早先有个「探测可用模型」按钮做这件事，已删除 —— 它一次要打 22 个请求，而这个网关按**用户突发**限流（`user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复），点一次就可能把自己打进限流窗口。
-
-思考开关：**只有 `deepseek-v41-flash`** 一个。选「off」时 pi-ai 发 `thinking: {type:'disabled'}`，上游真的不产出推理内容（实测 0 字符）；选 low/high/max 时发 `thinking: {type:'enabled'}` + `reasoning_effort`。只发 `reasoning_effort: "none"` 是关不掉的 —— 这一点和 magpie 的处理一致。
-
-其余模型都不标思考能力，各有原因：
-
-- `glm-53`：发 `disabled` 仍产出推理（实测 564 字符），关了关不掉；
-- `kimi-k3`：发 `disabled` 直接被后端拒（HTTP 400）；
-- `kimi-k31`：单发 `thinking` 字段能通，但**插件实际发出的完整请求**（带 tools / stream_options）被 `qianfan.baidubce.com/v2` 判 `malformed_json`（HTTP 400）。当时只验了最少字段就上线，是验证不足；现已撤回标记，退回「一个字节都不改写」；
-- `glm-53-flash`：未测到（当时网关一直 429），没有证据就不标。
-
-教训：**验证要按插件实际发出的请求验，不能只验最少字段** —— 少一个 `tools` 或 `stream_options` 就可能换一条上游分支。
+历史结论（只对已撤掉的具体模型成立，保留以免重蹈）：只有 `deepseek-v41-flash` 能真正关思考（发 `thinking:{type:'disabled'}` 后推理 0 字符）；`glm-53` 关不掉（564 字符）、`kimi-k3` 直接 400、`kimi-k31` 完整请求被判 `malformed_json`。教训：**验证要按插件实际发出的请求验，不能只验最少字段** —— 少一个 `tools` 或 `stream_options` 就可能换一条上游分支。
 
 ## 请求身份头
 
@@ -128,6 +106,7 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 |---|---|
 | `X-Dumate-Client-Type` | `web` |
 | `X-Dumate-Prd-Source` | `personal` |
+| `X-Dumate-Api-Protocol` | `openai` |
 | `X-Dumate-Account-Id` | 登录态里的 `bceAccountId` |
 | `X-Appbuilder-Dumate-Account-Id` | 同上（两处都要） |
 | `X-Dumate-Device-Id` | 设备指纹 `1\|windows.<64hex>` |
@@ -159,19 +138,23 @@ node scripts/login.mjs --file C:\path\cookie.txt                    # 从文件
 ## 已知限制
 
 - **费用恒为 0，但 token 用量是真的**：套餐按积分计费，没有可读的每 token 单价，所以模型描述里 `cost` 记 0；用量能正常回传（网关卡要 `stream_options.include_usage`，pi-ai 默认就带）。
-- **模型目录依赖网关接口**：拉不到时沿用上一次（冷启动时是内置 15 个），不会清空。
+- **只有一个模型选项**：清单固定为 `model-text`，选择器里没有别的可选。具体模型 id 会命中用户级限流，见「模型」一节。
 - **上游按用户突发限流**：短窗口连发就回 `429 user_rate_limit_exceeded`，滚动窗口约 20 分钟恢复。这不是账号被封，日额度按订阅等级计、很充裕。插件把 429 直接抛给你、**不自动重试**（宿主默认会对 `RATE_LIMIT` 重试 5 次，只会把窗口拖长）。
 - **设置卡片的 provider 命名空间**：`settingsNs: 'dumate'`，与 lingxi 的写法一致。
 
 ## 开发
 
 ```bash
-node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 71 个用例
+# 两组要分开跑：auth.test.mjs 会改 DSH_HOME，同进程会污染别组的路径断言
+node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/discovery.test.mjs   # 64 个用例
+node --test --test-isolation=none test/auth.test.mjs   # 7 个用例
 node scripts/smoke.mjs            # 真实链路：列模型 / 流式 / 工具调用（消耗少量积分）
 node scripts/smoke.mjs <har>      # 用抓包里的 Cookie 临时登录态
 ```
 
 `--test-isolation=none`：沙箱里子进程 spawn 会被拒绝，这条命令不派生 worker。
+
+`scripts/smoke.mjs` 里写死的 `TEST_MODEL = 'deepseek-v41-flash'` **已经过时**：按当前结论这条必然 429。要跑冒烟先把它改成 `model-text`。
 
 ## 许可
 

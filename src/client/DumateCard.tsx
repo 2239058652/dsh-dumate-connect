@@ -317,7 +317,7 @@ export function DumateCard(): React.JSX.Element {
         <div>
           <div className={CSS.title}>百度搭子 DuMate</div>
           <div className={CSS.sub}>
-            官方网关直连 · 不走 model-text 智能路由 · 计费按搭子积分
+            官方路由（model-text = 客户端 Auto，含标准·Turbo·Ultra）· 计费按搭子积分
           </div>
         </div>
         <div className={CSS.headActions}>
@@ -430,17 +430,11 @@ export function DumateCard(): React.JSX.Element {
             className={CSS.checkinButton}
             disabled={refreshing || !signedIn}
             onClick={() => void runRefreshModels()}
-            title="重新拉取网关的模型目录（插件只在启动时自动拉一次）"
+            title="模型列表固定为当前桌面客户端的官方路由入口；此按钮重新加载 DSH 模型选择器"
           >
             {refreshing ? '刷新中…' : '刷新模型列表'}
           </button>
-          {status?.discovered === undefined || status.discovered.length === 0
-            ? null
-            : (
-              <span className={CSS.hint}>
-                {`其中 ${status.discovered.length} 个不在内置清单里（由网关目录提供）：${status.discovered.join('、')}`}
-              </span>
-            )}
+          <span className={CSS.hint}>与客户端一致：只暴露官方路由；具体模型 id 会触发用户级限流，故不提供。</span>
         </div>
 
         <div style={{ border: `1px solid ${CSS_VAR.border}`, borderRadius: '8px', overflow: 'hidden' }}>

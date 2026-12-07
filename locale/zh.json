@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "百度搭子 DuMate",
-    "description": "把百度搭子 DuMate 的模型接进 DSH：Cookie 登录、直连官方网关、模型可开关（不走 model-text 智能路由）。"
+    "description": "把百度搭子 DuMate 接入 DSH：Cookie 登录并使用与桌面客户端配置一致的 model-text 官方路由入口。"
   }
 }
