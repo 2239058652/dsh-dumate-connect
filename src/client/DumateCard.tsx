@@ -13,7 +13,6 @@ import type * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import {
   claimCheckIn,
-  fetchPoints,
   fetchStatus,
   formatPoints,
   formatRemaining,
@@ -21,12 +20,10 @@ import {
   formatWindow,
   packSourceLabel,
   refreshModels,
-  samplePoints,
   saveCredential,
   setModelDisabled,
-  shortDay,
 } from './status.ts'
-import type { DumatePack, DumatePoints, DumateStatus } from './status.ts'
+import type { DumatePack, DumateStatus } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
 import { UsageModal } from './UsageModal.tsx'
 
@@ -200,107 +197,11 @@ function PacksModal({
           </button>
         </div>
         <div className={CSS.modalBody}>
-          <PointsSection onSampled={() => { /* 采样后包表不变，无需刷新卡片 */ }} />
           <PackTable packs={sorted} />
         </div>
       </div>
     </div>,
     document.body,
-  )
-}
-
-/**
- * 积分消耗推算：每天用了多少。
- *
- * 上游没有按次积分账目（`quota_overview` 只给每个包的累计已用），所以这里的数字
- * 是「相邻两次余额采样的差值」。卡片上标明「推算」并给出采样时间点，
- * 不当精确账目展示。
- */
-function PointsSection({ onSampled }: { onSampled: () => void }): React.JSX.Element {
-  const [points, setPoints] = useState<DumatePoints | undefined>(undefined)
-  const [sampling, setSampling] = useState(false)
-  const [error, setError] = useState<string | undefined>(undefined)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetchPoints(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setPoints(value)
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
-      })
-    return () => controller.abort()
-  }, [])
-
-  const runSample = async (): Promise<void> => {
-    setSampling(true)
-    setError(undefined)
-    try {
-      await samplePoints()
-      setPoints(await fetchPoints())
-      onSampled()
-    } catch (failure: unknown) {
-      setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      setSampling(false)
-    }
-  }
-
-  const days = points?.days ?? []
-  const peak = Math.max(1, ...days.map((day) => day.spent))
-
-  return (
-    <div className={CSS.pointsBox}>
-      <div className={CSS.pointsHead}>
-        <span>每日消耗（推算）</span>
-        <button type="button" className={CSS.checkinButton} disabled={sampling} onClick={() => void runSample()}>
-          {sampling ? '采样中…' : '立即采样'}
-        </button>
-      </div>
-
-      {error === undefined ? null : <p className={CSS.error}>{error}</p>}
-
-      {points === undefined
-        ? <p className={CSS.hint}>读取中…</p>
-        : points.enabled !== true
-          ? <p className={CSS.hint}>未启用</p>
-          : (
-            <>
-              {days.length === 0
-                ? <p className={CSS.hint}>还没有采样记录。发一条消息，或点「立即采样」建立基准。</p>
-                : (
-                  <div className={CSS.pointsChart}>
-                    {days.map((day) => (
-                      <div key={day.date} className={CSS.pointsBar}>
-                        <span className={CSS.pointsBarValue}>{day.spent > 0 ? day.spent : ''}</span>
-                        <div
-                          className={CSS.pointsBarFill}
-                          style={{ height: `${Math.max(2, Math.round((day.spent / peak) * 40))}px` }}
-                          title={`${day.date} · 消耗 ${day.spent} · 获得 ${day.gained}`
-                            + `${day.expired > 0 ? ` · 过期 ${day.expired}` : ''} · 采样 ${day.samples} 次`}
-                        />
-                        <span className={CSS.pointsBarLabel}>{shortDay(day.date)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-              <p className={CSS.hint}>
-                {points.window === undefined
-                  ? null
-                  : `近 7 天合计：消耗 ${formatPoints(points.window.spent)}`
-                    + ` · 获得 ${formatPoints(points.window.gained)}`
-                    + (points.window.expired > 0 ? ` · 过期 ${formatPoints(points.window.expired)}` : '')}
-              </p>
-              <p className={CSS.hint}>
-                上游只给余额、没有按次账单，这里是相邻两次余额采样的差值：间隔内的消耗会算在后一次，
-                并发请求无法拆分，积分包到期单独记为「过期」不计消耗。
-                {points.current === undefined ? '' : ` 最近采样 ${formatStamp(points.current.at)}。`}
-              </p>
-            </>
-          )}
-    </div>
   )
 }
 

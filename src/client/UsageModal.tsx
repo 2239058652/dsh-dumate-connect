@@ -12,14 +12,17 @@
 import type * as React from 'react'
 import { useEffect, useState } from 'react'
 import {
+  fetchPoints,
   fetchUsage,
   formatMs,
   formatPercent,
+  formatPoints,
   formatStamp,
   formatTokens,
+  samplePoints,
   shortDay,
 } from './status.ts'
-import type { DumateUsage, DumateUsageEntry } from './status.ts'
+import type { DumatePoints, DumateUsage, DumateUsageEntry } from './status.ts'
 import { CSS, ensureStyles } from './styles.ts'
 
 /** 宿主的 `react-dom`（与 DumateCard 同一取法）。 */
@@ -260,6 +263,109 @@ function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): Rea
   )
 }
 
+/**
+ * 每日积分消耗（推算）。
+ *
+ * 上游没有按次积分账单（`quota_overview` 只给每个包的累计已用），这里的数字是
+ * 「相邻两次余额采样的差值」。所以标题写「推算」，底部把偏差来源讲清楚，
+ * 不当精确账目展示。
+ *
+ * 放在用量弹窗而不是「积分明细」：那张表是各积分包的到期时间，而「今天花了多少」
+ * 属于用量视角，两者放一起会被当成同一件事。
+ */
+function PointsChart(): React.JSX.Element | null {
+  const [points, setPoints] = useState<DumatePoints | undefined>(undefined)
+  const [sampling, setSampling] = useState(false)
+  const [error, setError] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchPoints(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setPoints(value)
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
+      })
+    return () => controller.abort()
+  }, [])
+
+  const runSample = async (): Promise<void> => {
+    setSampling(true)
+    setError(undefined)
+    try {
+      await samplePoints()
+      setPoints(await fetchPoints())
+    } catch (failure: unknown) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setSampling(false)
+    }
+  }
+
+  if (points !== undefined && points.enabled !== true) return null
+  const days = points?.days ?? []
+  const peak = Math.max(1, ...days.map((day) => day.spent))
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+        <span style={{ fontSize: '12px', fontWeight: 600, color: LABEL_PRIMARY }}>每日积分消耗（推算）</span>
+        <button type="button" className={CSS.pointsSample} disabled={sampling} onClick={() => void runSample()}>
+          {sampling === true ? '采样中…' : '立即采样'}
+        </button>
+      </div>
+
+      {error === undefined ? null : <p style={{ margin: '0 0 6px', fontSize: '11px', color: DANGER }}>{error}</p>}
+      {points === undefined ? <p style={{ margin: 0, fontSize: '11px', color: LABEL_TERTIARY }}>读取中…</p> : null}
+
+      {points === undefined
+        ? null
+        : days.length === 0
+          ? (
+            <p style={{ margin: 0, fontSize: '11px', color: LABEL_TERTIARY }}>
+              还没有采样记录。发一条消息，或点「立即采样」建立基准。
+            </p>
+          )
+          : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', height: '64px' }}>
+                {days.map((day) => (
+                  <div key={day.date} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: '2px', height: '100%' }}>
+                    <span style={{ fontSize: '9px', color: LABEL_TERTIARY }}>{day.spent > 0 ? day.spent : ''}</span>
+                    <div
+                      title={`${day.date} · 消耗 ${day.spent} · 获得 ${day.gained}`
+                        + `${day.expired > 0 ? ` · 过期 ${day.expired}` : ''} · 采样 ${day.samples} 次`}
+                      style={{
+                        width: '100%',
+                        height: `${Math.max(2, Math.round((day.spent / peak) * 40))}px`,
+                        borderRadius: '3px 3px 0 0',
+                        background: BRAND,
+                        opacity: 0.8,
+                      }}
+                    />
+                    <span style={{ fontSize: '10px', color: LABEL_TERTIARY }}>{shortDay(day.date)}</span>
+                  </div>
+                ))}
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: '11px', color: LABEL_SECONDARY }}>
+                {points.window === undefined
+                  ? null
+                  : `近 7 天合计：消耗 ${formatPoints(points.window.spent)}`
+                    + ` · 获得 ${formatPoints(points.window.gained)}`
+                    + (points.window.expired > 0 ? ` · 过期 ${formatPoints(points.window.expired)}` : '')}
+              </p>
+              <p style={{ margin: '2px 0 0', fontSize: '10px', color: LABEL_TERTIARY }}>
+                上游只给余额、没有按次账单，这里是相邻两次余额采样的差值：间隔内的消耗算在后一次，
+                并发请求无法拆分，积分包到期单独记为「过期」不计消耗。
+                {points.current === undefined ? '' : ` 最近采样 ${formatStamp(points.current.at)}。`}
+              </p>
+            </>
+          )}
+    </div>
+  )
+}
+
 export function UsageModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [usage, setUsage] = useState<DumateUsage | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -325,6 +431,12 @@ export function UsageModal({ onClose }: { onClose: () => void }): React.JSX.Elem
         <div className={CSS.modalBody}>
           {error !== undefined ? <p className={CSS.error}>{error}</p> : null}
           {usage === undefined && error === undefined ? <p className={CSS.loading}>读取中…</p> : null}
+
+          {/* 积分消耗独立于「今天有没有请求」：签到到账、包到期都会改余额，
+              今天没发消息也该看得到。 */}
+          <div style={{ marginBottom: '14px' }}>
+            <PointsChart />
+          </div>
 
           {usage?.enabled === false
             ? <p className={CSS.hint}>宿主没有提供用量账本（插件版本过旧）。</p>
