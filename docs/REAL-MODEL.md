@@ -17,9 +17,9 @@
 
 | 入口（DSH 里选的名字） | 请求体 `model` | 实测真实模型 | 上下文 |
 |---|---|---|---|
-| DuMate 官方路由（Auto） | `model-text` | `deepseek-v4.1-flash-low-latency-1017`（DeepSeek-V4.1 Flash） | 1,000,000 |
-| DuMate L1 | `dm-auto-model/text.L1` | `kimi-k3.1-pro`（Kimi-K3.1 Pro） | 1,048,576 |
-| DuMate L2 | `dm-auto-model/text.L2` | `qwen4-max`（Qwen4-Max） | 983,000 |
+| 智能路由 | `model-text` | `deepseek-v4.1-flash-low-latency-1017`（DeepSeek-V4.1 Flash） | 1,000,000 |
+| 深度思考 | `dm-auto-model/text.L1` | `kimi-k3.1-pro`（Kimi-K3.1 Pro） | 1,048,576 |
+| 极度思考 | `dm-auto-model/text.L2` | `qwen4-max`（Qwen4-Max） | 983,000 |
 
 请求体里发的是入口名；网关内部按路由/负载选择真实模型，用户无法从请求侧指定。
 
