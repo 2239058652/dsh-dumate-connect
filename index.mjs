@@ -58,7 +58,13 @@ export function apply(ctx) {
   const points = new DumatePointsLedger({ logger: ctx.logger })
   points.loadSync()
   ctx.effect(() => () => points.flush())
-  const samplePoints = (throttle) => {
+  /**
+   * 采一次余额。
+   *
+   * `throttle` 只对自动采样（记账后触发）为 true：手动点「立即采样」时不节流，
+   * 否则用户刚点完发现数字没变。
+   */
+  const samplePointsQuietly = (throttle) => {
     void auth
       .quotaSnapshot()
       .then((snapshot) => {
@@ -68,10 +74,10 @@ export function apply(ctx) {
   }
   // 每次请求记账后采一次余额（节流）。放这里而不是 adapter 里：
   // 「请求结束后采余额」只跟记账这个动作有关，adapter 不该同时知道两个账本。
-  ledger.onRecord = () => samplePoints(true)
+  ledger.onRecord = () => samplePointsQuietly(true)
   // 启动时先采一次，建立当天的基准：否则第一条消耗要等到第二次采样才算得出来。
   // 只读控制台一次，不涉及模型配额。
-  samplePoints(false)
+  samplePointsQuietly(false)
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
   const claimDailyBonus = () => {
@@ -124,8 +130,10 @@ export function apply(ctx) {
     },
     /** 立即采一次积分余额（手动，不节流）。 */
     samplePoints: async () => {
+      // 不复用 samplePointsQuietly：那个吞掉异常，手动采样要把失败告诉用户。
       const snapshot = await auth.quotaSnapshot()
-      if (snapshot !== undefined) points.observe(snapshot)
+      if (snapshot === undefined) throw new Error('读不到积分余额（登录态失效或控制台无响应）')
+      points.observe(snapshot)
     },
     /**
      * 卡片上的「刷新模型列表」：只广播，不访问上游。

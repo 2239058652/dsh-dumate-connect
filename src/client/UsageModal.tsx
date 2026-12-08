@@ -317,7 +317,10 @@ function PointsChart(): React.JSX.Element | null {
       </div>
 
       {error === undefined ? null : <p style={{ margin: '0 0 6px', fontSize: '11px', color: DANGER }}>{error}</p>}
-      {points === undefined ? <p style={{ margin: 0, fontSize: '11px', color: LABEL_TERTIARY }}>读取中…</p> : null}
+      {/* 只有「还没结果且没出错」才是读取中：否则请求失败时会一直挂着「读取中…」 */}
+      {points === undefined && error === undefined
+        ? <p style={{ margin: 0, fontSize: '11px', color: LABEL_TERTIARY }}>读取中…</p>
+        : null}
 
       {points === undefined
         ? null

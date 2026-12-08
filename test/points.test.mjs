@@ -109,11 +109,27 @@ test('跨天分别记账', () => {
   const day2 = new Date(2026, 11, 8, 10, 0, 0).getTime()
   ledger.observe({ balance: 30_000, total: 30_500 }, { at: day1 })
   ledger.observe({ balance: 29_000, total: 30_500 }, { at: day1 + 60_000 })
+  // 第二天第一次采样：不上一天的差额（那是跨天，来源未知），只重建基准
   ledger.observe({ balance: 28_000, total: 30_500 }, { at: day2 })
   const days = ledger.snapshot().days
   assert.deepEqual(days.map((day) => day.date), ['2026-12-07', '2026-12-08'])
   assert.equal(days[0].spent, 1000)
-  assert.equal(days[1].spent, 1000, label('第二天的差额记在第二天'))
+  assert.equal(days[1].spent, 0, label('跨天差额不记到当天'))
+
+  // 第二天第二次采样才有当天的消耗
+  ledger.observe({ balance: 27_700, total: 30_500 }, { at: day2 + 60_000 })
+  assert.equal(ledger.snapshot().days[1].spent, 300)
+})
+
+test('跨天不把关机期间的消耗算到开机那天', () => {
+  const ledger = make()
+  const day1 = new Date(2026, 11, 7, 22, 0, 0).getTime()
+  const day2 = new Date(2026, 11, 8, 9, 0, 0).getTime()
+  ledger.observe({ balance: 30_000, total: 30_500 }, { at: day1 })
+  // 关机一整晚，第二天开机第一次采样：余额掉了很多，但不该记成当天消耗
+  ledger.observe({ balance: 20_000, total: 30_500 }, { at: day2 })
+  const days = ledger.snapshot().days
+  assert.equal(days.find((day) => day.date === '2026-12-08').spent, 0, label('跨天差额记为未知，不污染当天'))
 })
 
 test('重启后从最后一条日记录恢复基准', () => {
@@ -169,11 +185,13 @@ test('快照给窗口合计', () => {
   const day2 = new Date(2026, 11, 8, 10, 0, 0).getTime()
   ledger.observe({ balance: 30_000, total: 30_500 }, { at: day1 })
   ledger.observe({ balance: 29_000, total: 30_500 }, { at: day1 + 1000 })
-  ledger.observe({ balance: 31_000, total: 32_500 }, { at: day2 })
-  ledger.observe({ balance: 30_000, total: 32_500 }, { at: day2 + 1000 })
+  // 次日第一次采样只重建基准（跨天差额不计），再采一次才有获得
+  ledger.observe({ balance: 29_000, total: 30_500 }, { at: day2 })
+  ledger.observe({ balance: 30_000, total: 30_500 }, { at: day2 + 1000 })
+  ledger.observe({ balance: 29_700, total: 30_500 }, { at: day2 + 2000 })
   const window = ledger.snapshot().window
-  assert.equal(window.spent, 2000)
-  assert.equal(window.gained, 2000)
+  assert.equal(window.spent, 1300, label('1000（首日） + 300（次日）'))
+  assert.equal(window.gained, 1000)
 })
 
 test('落盘内容是每日聚合，不含原始采样', () => {

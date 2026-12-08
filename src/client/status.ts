@@ -326,7 +326,10 @@ export async function fetchPoints(signal?: AbortSignal): Promise<DumatePoints> {
     cache: 'no-store',
     ...(signal === undefined ? {} : { signal }),
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined) as { error?: string } | undefined
+    throw new Error(body?.error ?? `HTTP ${response.status}`)
+  }
   const value = (await response.json()) as DumatePoints | undefined
   if (value === undefined) throw new Error('空的响应')
   return value
@@ -340,7 +343,10 @@ export async function samplePoints(): Promise<void> {
     credentials: 'same-origin',
     cache: 'no-store',
   })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  if (response.ok) return
+  // 后端会带 `{error}` 说明原因（采样不可用 / 控制台读不到），比裸 `HTTP 502` 有用。
+  const body = await response.json().catch(() => undefined) as { error?: string } | undefined
+  throw new Error(body?.error ?? `HTTP ${response.status}`)
 }
 
 /** 比例（0~1）→ `68%`。 */
