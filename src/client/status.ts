@@ -169,11 +169,6 @@ export interface DumateUsageDay extends DumateUsageStat {
   date: string
 }
 
-/** 一个模型的汇总。 */
-export interface DumateUsageModel extends DumateUsageStat {
-  id: string
-}
-
 /** 账本里的一条原始记录。 */
 export interface DumateUsageEntry {
   at: number
@@ -200,8 +195,6 @@ export interface DumateUsage {
   today?: DumateUsageStat
   /** 最近 7 天，旧的在前（画图从左到右）。 */
   days?: DumateUsageDay[]
-  /** 按 token 总量降序。 */
-  models?: DumateUsageModel[]
   /** 新的在前。 */
   recent?: DumateUsageEntry[]
   /** 最近一次请求，徽标弹窗只看这一条。 */

@@ -180,7 +180,9 @@ function DailyChart({ usage }: { usage: DumateUsage }): React.JSX.Element | null
   )
 }
 
-const CELL_GRID = 'minmax(120px, 1.4fr) 78px 78px 74px 74px 66px'
+// 时间 / 入口 / 实际模型 各自一列：挤在一列里标题得写「时间 · 模型」，
+// 而那一列实际装了两个概念（入口 + 上游真实模型），宽度也不够。
+const CELL_GRID = '76px minmax(120px, 1.2fr) minmax(130px, 1.2fr) 66px 66px 62px 62px 56px'
 
 /** 最近请求明细表。 */
 function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): React.JSX.Element | null {
@@ -200,7 +202,9 @@ function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): Rea
           borderBottom: `1px solid ${BORDER}`,
         }}
       >
-        <span>时间 · 模型</span>
+        <span>时间</span>
+        <span>入口</span>
+        <span>实际模型</span>
         <span>首字</span>
         <span>耗时</span>
         <span>输入</span>
@@ -214,93 +218,42 @@ function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): Rea
             display: 'grid',
             gridTemplateColumns: CELL_GRID,
             gap: '10px',
-            // 第一列可能有两行（入口 + 真实模型），顶部对齐才不会被第二行拉偏
-            alignItems: 'start',
+            alignItems: 'center',
             padding: '6px 12px',
             fontSize: '11px',
             borderBottom: index === entries.length - 1 ? 'none' : `1px solid ${BORDER}`,
           }}
         >
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: LABEL_PRIMARY }} title={`${formatStamp(entry.at)} ${entry.model}${entry.realModel === undefined ? '' : ` → ${entry.realModel}`}`}>
-            {formatStamp(entry.at).slice(11)}
-            {' · '}
+          <span style={{ color: LABEL_SECONDARY, whiteSpace: 'nowrap' }} title={formatStamp(entry.at)}>
+            {/* 带日期：只给 HH:mm 的话，跨天列表会显得顺序错乱
+                （12-08 09:40 排在 12-07 17:55 前面，看着像倒序） */}
+            {formatStamp(entry.at).slice(5)}
+          </span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: LABEL_PRIMARY }} title={entry.model}>
             <code style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{entry.model || '-'}</code>
             {entry.ok === true
               ? null
               : entry.cancelled === true
                 ? <span style={{ color: LABEL_TERTIARY, marginLeft: '6px' }}>已停止</span>
                 : <span style={{ color: DANGER, marginLeft: '6px' }}>失败</span>}
+          </span>
+          <span
+            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: entry.realModel === undefined ? LABEL_TERTIARY : LABEL_SECONDARY }}
+            title={entry.realModel === undefined
+              ? '这条没有记录到上游响应头'
+              : `${entry.realModel}${entry.realModelName === undefined || entry.realModelName === '' ? '' : `（${entry.realModelName}）`}`}
+          >
             {entry.realModel === undefined
-              ? null
-              : (
-                <span style={{ display: 'block', color: LABEL_TERTIARY, fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {entry.realModelName !== undefined && entry.realModelName !== '' ? entry.realModelName : entry.realModel}
-                </span>
-              )}
+              ? '—'
+              : entry.realModelName !== undefined && entry.realModelName !== ''
+                ? entry.realModelName
+                : entry.realModel}
           </span>
           <span style={{ color: entry.ok === true ? LABEL_SECONDARY : DANGER }}>{entry.ok === true ? formatMs(entry.ttftMs) : '—'}</span>
           <span style={{ color: LABEL_SECONDARY }}>{formatMs(entry.totalMs)}</span>
           <span style={{ color: LABEL_SECONDARY }}>{formatTokens(entry.inputTokens)}</span>
           <span style={{ color: LABEL_SECONDARY }}>{formatTokens(entry.outputTokens)}</span>
           <span style={{ color: LABEL_SECONDARY }}>{formatTokens(entry.cacheReadTokens)}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-const MODEL_GRID = 'minmax(150px, 1.6fr) 66px 84px 84px 84px 64px'
-
-/** 按模型汇总表。 */
-function ModelTable({ usage }: { usage: DumateUsage }): React.JSX.Element | null {
-  const models = usage.models ?? []
-  if (models.length === 0) return null
-  return (
-    <div style={{ border: `1px solid ${BORDER}`, borderRadius: '8px', overflow: 'hidden' }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: MODEL_GRID,
-          gap: '10px',
-          padding: '7px 12px',
-          fontSize: '11px',
-          fontWeight: 600,
-          color: LABEL_SECONDARY,
-          background: BG2,
-          borderBottom: `1px solid ${BORDER}`,
-        }}
-      >
-        <span>入口</span>
-        <span>次数</span>
-        <span>首字中位</span>
-        <span>输入</span>
-        <span>输出</span>
-        <span>缓存率</span>
-      </div>
-      {models.map((model, index) => (
-        <div
-          key={model.id}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: MODEL_GRID,
-            gap: '10px',
-            alignItems: 'center',
-            padding: '6px 12px',
-            fontSize: '11px',
-            borderBottom: index === models.length - 1 ? 'none' : `1px solid ${BORDER}`,
-          }}
-        >
-          <code style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', color: LABEL_PRIMARY }} title={model.id}>
-            {model.id}
-          </code>
-          <span style={{ color: LABEL_SECONDARY }}>
-            {model.requests}
-            {model.errors > 0 ? <span style={{ color: DANGER }}>{` (${model.errors} 败)`}</span> : null}
-          </span>
-          <span style={{ color: LABEL_SECONDARY }}>{formatMs(model.medianTtftMs)}</span>
-          <span style={{ color: LABEL_SECONDARY }}>{formatTokens(model.inputTokens)}</span>
-          <span style={{ color: LABEL_SECONDARY }}>{formatTokens(model.outputTokens)}</span>
-          <span style={{ color: LABEL_SECONDARY }}>{formatPercent(model.cacheHitRatio)}</span>
         </div>
       ))}
     </div>
@@ -412,14 +365,6 @@ export function UsageModal({ onClose }: { onClose: () => void }): React.JSX.Elem
                 <div>
                   <div style={{ fontSize: '12px', fontWeight: 600, color: LABEL_PRIMARY, marginBottom: '6px' }}>最近 7 天 token 用量</div>
                   <DailyChart usage={usage} />
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: LABEL_PRIMARY, marginBottom: '6px' }}>按入口</div>
-                  <ModelTable usage={usage} />
-                  <div style={{ fontSize: '10px', color: LABEL_TERTIARY, marginTop: '4px' }}>
-                    这里按你选的入口汇总；网关实际挑了谁，见下方「最近请求」每行第二行小字。
-                  </div>
                 </div>
 
                 <div>

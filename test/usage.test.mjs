@@ -141,18 +141,6 @@ test('空串的真实模型名不落盘', () => {
   ledger.flush()
 })
 
-test('按模型汇总并按 token 降序', () => {
-  const ledger = new DumateUsageLedger({ path: join(dir, 'usage.json') })
-  ledger.record(entry(0, { model: 'kimi-k31', totalTokens: 10 }))
-  ledger.record(entry(0, { model: 'deepseek-v41-flash', totalTokens: 500 }))
-  ledger.record(entry(0, { model: 'deepseek-v41-flash', totalTokens: 500 }))
-  const models = ledger.snapshot().models
-  assert.deepEqual(models.map((m) => m.id), ['deepseek-v41-flash', 'kimi-k31'])
-  assert.equal(models[0].requests, 2)
-  assert.equal(models[0].totalTokens, 1000)
-  ledger.flush()
-})
-
 test('超过 7 天的记录在读盘时被丢掉', () => {
   const path = join(dir, 'usage.json')
   const now = Date.now()
