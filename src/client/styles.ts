@@ -68,6 +68,13 @@ export const CSS = {
   usageDim: 'dmt-usage-dim',
   usageBad: 'dmt-usage-bad',
   usageEmpty: 'dmt-usage-empty',
+  pointsBox: 'dmt-points-box',
+  pointsHead: 'dmt-points-head',
+  pointsChart: 'dmt-points-chart',
+  pointsBar: 'dmt-points-bar',
+  pointsBarFill: 'dmt-points-fill',
+  pointsBarValue: 'dmt-points-val',
+  pointsBarLabel: 'dmt-points-day',
 } as const
 
 const RULES = `
@@ -225,6 +232,21 @@ const RULES = `
 .dmt-usage-dim { font-weight: 400; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
 .dmt-usage-bad { font-weight: 400; color: var(--dsw-alias-label-error, #c4314b); }
 .dmt-usage-empty { margin: 0; font-size: 11px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
+.dmt-points-box {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, #e5e5e5); border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, #fafafa);
+}
+.dmt-points-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f);
+}
+.dmt-points-chart { display: flex; align-items: flex-end; gap: 6px; height: 62px; }
+.dmt-points-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; }
+.dmt-points-fill { width: 100%; border-radius: 3px 3px 0 0; background: var(--dsw-alias-brand, #4d6bfe); opacity: .8; }
+.dmt-points-val { font-size: 9px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
+.dmt-points-day { font-size: 9px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
 `
 
 let injected = false

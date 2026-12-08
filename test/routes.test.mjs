@@ -10,7 +10,7 @@ import { RealModelTracker } from '../lib/real-model.mjs'
 import { registerDumateRoutes } from '../lib/web.mjs'
 
 /** 捕获注册的路由，返回一个能直接调 handler 的小驱动。 */
-function harness({ whoami, checkInState, checkIn, ledger, refreshModels, realModel } = {}) {
+function harness({ whoami, checkInState, checkIn, ledger, refreshModels, realModel, points, samplePoints } = {}) {
   const routes = new Map()
   const ctx = {
     webServer: { register: (def) => { routes.set(def.path, def.handler); return () => {} } },
@@ -22,6 +22,7 @@ function harness({ whoami, checkInState, checkIn, ledger, refreshModels, realMod
     blockedIds: () => blocked,
     setBlocked: async (ids) => { blocked = ids; catalog.setBlocked(ids) },
     ...(refreshModels === undefined ? {} : { refreshModels }),
+    ...(samplePoints === undefined ? {} : { samplePoints }),
   }
   const auth = {
     whoami: whoami ?? (async () => ({ name: '测试账号', id: '2f91d60ea2ff4f9796a0a0a044f63de0', subscribed: true, balance: 30450, total: 30500 })),
@@ -29,7 +30,7 @@ function harness({ whoami, checkInState, checkIn, ledger, refreshModels, realMod
     checkIn: checkIn ?? (async () => ({ claimedToday: true, justClaimed: false, gained: 0, days: 1, points: 500 })),
     token: async () => 'test-token',
   }
-  registerDumateRoutes(ctx, { auth, catalog, settings, ledger, realModel })
+  registerDumateRoutes(ctx, { auth, catalog, settings, ledger, realModel, points })
   const call = async (path, method = 'GET', body, url = path) => {
     const req = Object.assign(
       Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]),
@@ -64,6 +65,7 @@ test('注册了全部预期路由', () => {
       '/api/dumate/check-in',
       '/api/dumate/credential',
       '/api/dumate/models',
+      '/api/dumate/points',
       '/api/dumate/refresh-models',
       '/api/dumate/status',
       '/api/dumate/usage',
@@ -177,6 +179,39 @@ test('没有观测时 status 不带 realModel 字段', async () => {
   const { call } = harness({ realModel: new RealModelTracker() })
   const { json } = await call('/api/dumate/status')
   assert.equal('realModel' in json, false)
+})
+
+test('没有积分账本时 points 路由如实说未启用', async () => {
+  const { call } = harness()
+  const { status, json } = await call('/api/dumate/points')
+  assert.equal(status, 200)
+  assert.equal(json.enabled, false)
+})
+
+test('points 路由返回每日推算与窗口合计', async () => {
+  const { DumatePointsLedger } = await import('../lib/points.mjs')
+  const points = new DumatePointsLedger({ path: join(dir, 'points.json') })
+  const now = Date.now()
+  points.observe({ balance: 30_000, total: 30_500 }, { at: now })
+  points.observe({ balance: 29_500, total: 30_500 }, { at: now + 1000 })
+
+  const { call } = harness({ points })
+  const { status, json } = await call('/api/dumate/points')
+  assert.equal(status, 200)
+  assert.equal(json.enabled, true)
+  assert.equal(json.today.spent, 500)
+  assert.equal(json.window.spent, 500)
+  assert.equal(json.current.balance, 29_500)
+})
+
+test('points 的 POST 触发一次立即采样', async () => {
+  const { DumatePointsLedger } = await import('../lib/points.mjs')
+  const points = new DumatePointsLedger({ path: join(dir, 'points.json') })
+  let sampled = 0
+  const { call } = harness({ points, samplePoints: async () => { sampled += 1 } })
+  const { status } = await call('/api/dumate/points', 'POST')
+  assert.equal(status, 200)
+  assert.equal(sampled, 1)
 })
 
 test('签到路由把结果原样带出来', async () => {

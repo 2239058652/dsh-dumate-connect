@@ -9,6 +9,7 @@ export const MODELS_PATH = '/api/dumate/models'
 export const CREDENTIAL_PATH = '/api/dumate/credential'
 export const CHECK_IN_PATH = '/api/dumate/check-in'
 export const USAGE_PATH = '/api/dumate/usage'
+export const POINTS_PATH = '/api/dumate/points'
 export const REFRESH_MODELS_PATH = '/api/dumate/refresh-models'
 
 export interface DumateModelView {
@@ -285,6 +286,61 @@ export function formatTokens(value: number | undefined): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
   if (value >= 10_000) return `${(value / 1000).toFixed(1)}K`
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
+}
+
+/** 一天的积分推算。 */
+export interface DumatePointsDay {
+  date: string
+  /** 余额下降里属于「用掉」的部分（推算）。 */
+  spent: number
+  /** 余额上升（签到/赠送）。 */
+  gained: number
+  /** 余额下降里属于「积分包到期」的部分，不算消耗。 */
+  expired: number
+  samples: number
+  first: number
+  last: number
+  balance: number
+  total: number
+}
+
+export interface DumatePoints {
+  enabled: boolean
+  /** 旧的在前。 */
+  days?: DumatePointsDay[]
+  today?: DumatePointsDay
+  window?: { spent: number; gained: number; expired: number }
+  current?: { balance: number; total: number; at: number }
+}
+
+/**
+ * 积分消耗（推算）。
+ *
+ * 上游没有按次积分账目，这里的数字来自余额采样差值，所以只做展示、
+ * 不参与任何计费判断。
+ */
+export async function fetchPoints(signal?: AbortSignal): Promise<DumatePoints> {
+  const response = await fetch(POINTS_PATH, {
+    headers: { accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(signal === undefined ? {} : { signal }),
+  })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const value = (await response.json()) as DumatePoints | undefined
+  if (value === undefined) throw new Error('空的响应')
+  return value
+}
+
+/** 立即采一次余额（不节流）。 */
+export async function samplePoints(): Promise<void> {
+  const response = await fetch(POINTS_PATH, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
 }
 
 /** 比例（0~1）→ `68%`。 */

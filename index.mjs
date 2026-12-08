@@ -12,6 +12,7 @@ import { DumateAuth } from './lib/auth.mjs'
 import { DumateCatalog } from './lib/catalog.mjs'
 import { DumateModelStore, dumateModelsPath } from './lib/model-store.mjs'
 import { DumateUsageLedger } from './lib/usage.mjs'
+import { DumatePointsLedger } from './lib/points.mjs'
 import { RealModelTracker } from './lib/real-model.mjs'
 import { createDumateAdapter } from './lib/adapter.mjs'
 import { registerDumateRoutes } from './lib/web.mjs'
@@ -45,6 +46,32 @@ export function apply(ctx) {
   ctx.effect(() => () => ledger.flush())
   // 上游真实模型探针：智能路由的入口名不代表实际模型，响应头里才有（见 lib/real-model.mjs）。
   const realModel = new RealModelTracker()
+  /**
+   * 积分消耗推算账本。
+   *
+   * 上游没有「每次请求扣多少积分」，只能采样余额算差值（见 lib/points.mjs 里的局限说明）。
+   * 采样接在用量账本每次 `record()` 之后：一次对话结束就取一次余额，
+   * 但按 `MIN_SAMPLE_INTERVAL_MS` 节流，避免连续工具调用把控制台打爆。
+   *
+   * 读取失败一律静默：积分统计是附加信息，不该影响聊天。
+   */
+  const points = new DumatePointsLedger({ logger: ctx.logger })
+  points.loadSync()
+  ctx.effect(() => () => points.flush())
+  const samplePoints = (throttle) => {
+    void auth
+      .quotaSnapshot()
+      .then((snapshot) => {
+        if (snapshot !== undefined) points.observe(snapshot, { throttle })
+      })
+      .catch(() => {})
+  }
+  // 每次请求记账后采一次余额（节流）。放这里而不是 adapter 里：
+  // 「请求结束后采余额」只跟记账这个动作有关，adapter 不该同时知道两个账本。
+  ledger.onRecord = () => samplePoints(true)
+  // 启动时先采一次，建立当天的基准：否则第一条消耗要等到第二次采样才算得出来。
+  // 只读控制台一次，不涉及模型配额。
+  samplePoints(false)
   // 每天领一次签到积分。接口对「今天已领」幂等，所以启动时试一次、之后每小时再看一眼
   // —— DSH 可能连着开好几天，只在启动时领会漏签。不阻塞加载，失败只记 debug 日志。
   const claimDailyBonus = () => {
@@ -95,6 +122,11 @@ export function apply(ctx) {
       catalog.setBlocked(modelStore.blocked())
       announceModels()
     },
+    /** 立即采一次积分余额（手动，不节流）。 */
+    samplePoints: async () => {
+      const snapshot = await auth.quotaSnapshot()
+      if (snapshot !== undefined) points.observe(snapshot)
+    },
     /**
      * 卡片上的「刷新模型列表」：只广播，不访问上游。
      *
@@ -132,7 +164,7 @@ export function apply(ctx) {
   })
 
   ctx.inject(['webServer'], (webCtx) => {
-    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger, realModel })
+    registerDumateRoutes(webCtx, { auth, catalog, settings, ledger, realModel, points })
   })
 
   ctx.logger.info(
