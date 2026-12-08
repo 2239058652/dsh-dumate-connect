@@ -214,13 +214,14 @@ function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): Rea
             display: 'grid',
             gridTemplateColumns: CELL_GRID,
             gap: '10px',
-            alignItems: 'center',
+            // 第一列可能有两行（入口 + 真实模型），顶部对齐才不会被第二行拉偏
+            alignItems: 'start',
             padding: '6px 12px',
             fontSize: '11px',
             borderBottom: index === entries.length - 1 ? 'none' : `1px solid ${BORDER}`,
           }}
         >
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: LABEL_PRIMARY }} title={`${formatStamp(entry.at)} ${entry.model}`}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: LABEL_PRIMARY }} title={`${formatStamp(entry.at)} ${entry.model}${entry.realModel === undefined ? '' : ` → ${entry.realModel}`}`}>
             {formatStamp(entry.at).slice(11)}
             {' · '}
             <code style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{entry.model || '-'}</code>
@@ -229,6 +230,13 @@ function RecentTable({ entries }: { entries: readonly DumateUsageEntry[] }): Rea
               : entry.cancelled === true
                 ? <span style={{ color: LABEL_TERTIARY, marginLeft: '6px' }}>已停止</span>
                 : <span style={{ color: DANGER, marginLeft: '6px' }}>失败</span>}
+            {entry.realModel === undefined
+              ? null
+              : (
+                <span style={{ display: 'block', color: LABEL_TERTIARY, fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {entry.realModelName !== undefined && entry.realModelName !== '' ? entry.realModelName : entry.realModel}
+                </span>
+              )}
           </span>
           <span style={{ color: entry.ok === true ? LABEL_SECONDARY : DANGER }}>{entry.ok === true ? formatMs(entry.ttftMs) : '—'}</span>
           <span style={{ color: LABEL_SECONDARY }}>{formatMs(entry.totalMs)}</span>
@@ -262,7 +270,7 @@ function ModelTable({ usage }: { usage: DumateUsage }): React.JSX.Element | null
           borderBottom: `1px solid ${BORDER}`,
         }}
       >
-        <span>模型</span>
+        <span>入口</span>
         <span>次数</span>
         <span>首字中位</span>
         <span>输入</span>
@@ -407,8 +415,11 @@ export function UsageModal({ onClose }: { onClose: () => void }): React.JSX.Elem
                 </div>
 
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: LABEL_PRIMARY, marginBottom: '6px' }}>按模型</div>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: LABEL_PRIMARY, marginBottom: '6px' }}>按入口</div>
                   <ModelTable usage={usage} />
+                  <div style={{ fontSize: '10px', color: LABEL_TERTIARY, marginTop: '4px' }}>
+                    这里按你选的入口汇总；网关实际挑了谁，见下方「最近请求」每行第二行小字。
+                  </div>
                 </div>
 
                 <div>

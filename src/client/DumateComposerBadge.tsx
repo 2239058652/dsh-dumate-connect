@@ -283,6 +283,18 @@ function UsageBlock({ usage, onOpen }: { usage: DumateUsage | undefined; onOpen:
                   </span>
                 </div>
               )}
+            {last?.realModel === undefined
+              ? null
+              : (
+                <div className={CSS.usageLine}>
+                  <span className={CSS.rowLabel}>实际模型</span>
+                  <span className={CSS.usageReal} title={last.realModel}>
+                    {last.realModelName !== undefined && last.realModelName !== ''
+                      ? last.realModelName
+                      : last.realModel}
+                  </span>
+                </div>
+              )}
             {today === undefined || today.requests === 0
               ? null
               : (

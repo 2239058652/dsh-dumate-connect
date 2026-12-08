@@ -189,6 +189,10 @@ export interface DumateUsageEntry {
   error?: string
   /** 用户主动停止（不是失败）。 */
   cancelled?: boolean
+  /** 上游真实模型 id（响应头 X-Dumate-Gw-Realmodel）；旧记录没有这个字段。 */
+  realModel?: string
+  /** 上游给的展示名；qwen 系可能没有。 */
+  realModelName?: string
 }
 
 export interface DumateUsage {

@@ -64,6 +64,7 @@ export const CSS = {
   usageLink: 'dmt-usage-link',
   usageLine: 'dmt-usage-line',
   usageValue: 'dmt-usage-value',
+  usageReal: 'dmt-usage-real',
   usageDim: 'dmt-usage-dim',
   usageBad: 'dmt-usage-bad',
   usageEmpty: 'dmt-usage-empty',
@@ -217,6 +218,10 @@ const RULES = `
   padding: 2px 0; font-size: 11px;
 }
 .dmt-usage-value { font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f); }
+.dmt-usage-real {
+  font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dmt-usage-dim { font-weight: 400; color: var(--dsw-alias-label-tertiary, #8c8c8c); }
 .dmt-usage-bad { font-weight: 400; color: var(--dsw-alias-label-error, #c4314b); }
 .dmt-usage-empty { margin: 0; font-size: 11px; color: var(--dsw-alias-label-tertiary, #8c8c8c); }

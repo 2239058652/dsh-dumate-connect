@@ -115,6 +115,32 @@ test('主动停止的记录单独计数，不污染错误率与首字统计', ()
   ledger.flush()
 })
 
+test('真实模型随记录落盘，旧记录没有这个字段也不补空值', () => {
+  const ledger = new DumateUsageLedger({ path: join(dir, 'usage.json') })
+  ledger.record(entry(0, {
+    model: 'dm-auto-model/text.L1',
+    realModel: 'kimi-k3.1-pro',
+    realModelName: 'Kimi-K3.1 Pro',
+  }))
+  // 没有响应头观测到的请求（例如还没发过、或上游没给）：字段整个省掉，不写 null
+  ledger.record(entry(0, { model: 'model-text' }))
+  const recent = ledger.snapshot().recent
+  assert.equal(recent[0].realModel, undefined)
+  assert.equal('realModel' in recent[0], false, '缺省字段不该写成 null')
+  assert.equal(recent[1].realModel, 'kimi-k3.1-pro')
+  assert.equal(recent[1].realModelName, 'Kimi-K3.1 Pro')
+  ledger.flush()
+})
+
+test('空串的真实模型名不落盘', () => {
+  const ledger = new DumateUsageLedger({ path: join(dir, 'usage.json') })
+  ledger.record(entry(0, { model: 'model-text', realModel: 'qwen4-max', realModelName: '' }))
+  const last = ledger.snapshot().recent[0]
+  assert.equal(last.realModel, 'qwen4-max')
+  assert.equal('realModelName' in last, false, 'qwen 系没给展示名时不该存空串')
+  ledger.flush()
+})
+
 test('按模型汇总并按 token 降序', () => {
   const ledger = new DumateUsageLedger({ path: join(dir, 'usage.json') })
   ledger.record(entry(0, { model: 'kimi-k31', totalTokens: 10 }))
