@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.client.json",
-    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/adapter.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/real-model.test.mjs test/schema.test.mjs test/points.test.mjs && node --test --test-isolation=none test/auth.test.mjs"
+    "test": "node --test --test-isolation=none test/catalog.test.mjs test/routes.test.mjs test/adapter.test.mjs test/model-store.test.mjs test/packs.test.mjs test/usage.test.mjs test/device.test.mjs test/real-model.test.mjs test/schema.test.mjs test/points.test.mjs test/image-target.test.mjs && node --test --test-isolation=none test/auth.test.mjs"
   },
   "dsh": {
     "bundle": {
@@ -53,7 +53,7 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.1"
+    "@earendil-works/pi-ai": "^1.9.0"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.1.2-rc.1 <0.3.0-0 || 0.3.0-rc.1",
@@ -61,8 +61,8 @@
     "@deepseek-ai/schemastery": "^3.18.2"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-llm": "0.2.1-rc.5",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-rc.5",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.1",
     "@deepseek-ai/schemastery": "3.19.0",
     "@types/react": "~18.3.1",
     "react": "^18.2.0",

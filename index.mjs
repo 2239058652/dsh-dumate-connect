@@ -113,11 +113,21 @@ export function apply(ctx) {
    * 广播模型清单已变化，让宿主模型选择器重读一次。
    *
    * adapter 的 `getModels` 每次调用都读 catalog，所以没有内部快照要重建；
-   * 但前端模型选择器监听 `llm/models-updated(provider)`，收到才重新拉
-   * `listModels()`。不广播的话界面要手动刷新才看得到。
+   * 但前端模型选择器靠 llm 服务的事件重新拉 `listModels()`，不广播的话界面要手动
+   * 刷新才看得到。
+   *
+   * 事件名：0.2.x 只有 `llm/models-updated`，0.3.0 新增了 `llm/adapters-updated`，
+   * 且**两个都仍然有效** —— 客户端（`ui-model-selection` 的 `service.ts` 第 54、55 行）
+   * 对两者各订阅一次、各自触发 `catalog.refresh()`。
+   *
+   * 所以只发 `llm/adapters-updated`：它是 0.3.0 起的正式拓扑事件，
+   * 两个都发会让模型列表刷新两次。
+   *
+   * 代价是这个插件现在要求 DSH >= 0.3.0（package.json 的 peerDependencies
+   * 与 devDependencies 都已是 0.3.0-rc.1）。要重新支持 0.2.x 得按版本二选一。
    */
   const announceModels = () => {
-    ctx.events.emit('llm/models-updated', PROVIDER_ID)
+    ctx.events.emit('llm/adapters-updated')
   }
 
   const settings = {
